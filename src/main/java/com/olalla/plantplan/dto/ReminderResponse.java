@@ -21,6 +21,15 @@ public record ReminderResponse(
         Long seedlingId,
         Long cropId,
         Long gardenId,
-        String gardenName
+        String gardenName,
+        WateringWeather wateringWeather
 ) {
+    public enum WateringWeather {
+        DEFERRED_BY_RAIN, RAIN_INSUFFICIENT, UNVERIFIED
+    }
+
+    public ReminderResponse withWateringWeather(WateringWeather weather) {
+        return new ReminderResponse(id, tipo, estado, scheduledDate, completedAt, title, description,
+                userId, cropSheetId, cropSheetName, seedId, seedlingId, cropId, gardenId, gardenName, weather);
+    }
 }

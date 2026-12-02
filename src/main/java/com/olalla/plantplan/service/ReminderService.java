@@ -1,21 +1,23 @@
 package com.olalla.plantplan.service;
 
+import com.olalla.plantplan.dto.CompletedRemindersResponse;
 import com.olalla.plantplan.dto.ReminderResponse;
+import com.olalla.plantplan.dto.ReminderResponse.WateringWeather;
 import com.olalla.plantplan.entity.Crop;
-import com.olalla.plantplan.entity.ReminderStatus;
 import com.olalla.plantplan.entity.CropSheet;
 import com.olalla.plantplan.entity.Garden;
-import com.olalla.plantplan.entity.Seedling;
 import com.olalla.plantplan.entity.Reminder;
-import com.olalla.plantplan.entity.Seed;
 import com.olalla.plantplan.entity.ReminderType;
-import com.olalla.plantplan.entity.User;
+import com.olalla.plantplan.entity.Seed;
+import com.olalla.plantplan.entity.Seedling;
 import com.olalla.plantplan.exception.ForbiddenException;
 import com.olalla.plantplan.exception.ResourceNotFoundException;
 import com.olalla.plantplan.repository.CropRepository;
-import com.olalla.plantplan.repository.SeedlingRepository;
 import com.olalla.plantplan.repository.ReminderRepository;
 import com.olalla.plantplan.repository.SeedRepository;
+import com.olalla.plantplan.repository.SeedlingRepository;
+import com.olalla.plantplan.repository.UserRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,59 +25,63 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Month;
 import java.time.YearMonth;
-import java.util.EnumSet;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import static com.olalla.plantplan.entity.ReminderStatus.CANCELLED;
+import static com.olalla.plantplan.entity.ReminderStatus.COMPLETED;
+import static com.olalla.plantplan.entity.ReminderStatus.PENDING;
 
 @Service
 public class ReminderService {
 
-    private static final int SOWING_WARNING_DAYS = 14;
-    private static final int TRANSPLANT_WARNING_DAYS = 5;
-
-    private static final Set<ReminderType> SOWING_TYPES = EnumSet.of(
-            ReminderType.SOWING_START,
-            ReminderType.SOWING_END_WARNING
-    );
-
-    private static final Set<ReminderType> TRANSPLANT_TYPES = EnumSet.of(
-            ReminderType.TRANSPLANT_START,
-            ReminderType.TRANSPLANT_END_WARNING
-    );
+    private static final ZoneId CALENDAR_ZONE = ZoneId.of("Europe/Madrid");
+    private static final int MAX_RANGE_DAYS = 366;
+    private static final int HISTORY_PAGE_SIZE = 20;
 
     private final ReminderRepository reminderRepository;
     private final SeedRepository seedRepository;
     private final SeedlingRepository seedlingRepository;
     private final CropRepository cropRepository;
+    private final UserRepository userRepository;
 
     public ReminderService(
             ReminderRepository reminderRepository,
             SeedRepository seedRepository,
             SeedlingRepository seedlingRepository,
-            CropRepository cropRepository
+            CropRepository cropRepository,
+            UserRepository userRepository
     ) {
         this.reminderRepository = reminderRepository;
         this.seedRepository = seedRepository;
         this.seedlingRepository = seedlingRepository;
         this.cropRepository = cropRepository;
+        this.userRepository = userRepository;
+    }
+
+    static LocalDate today() {
+        return LocalDate.now(CALENDAR_ZONE);
     }
 
     @Transactional
     public List<ReminderResponse> findByUserAndRange(Long userId, LocalDate from, LocalDate to) {
-        if (from == null || to == null || from.isAfter(to)) {
-            throw new IllegalArgumentException("El rango de fechas no es valido");
+        if (from == null || to == null || from.isAfter(to) || ChronoUnit.DAYS.between(from, to) >= MAX_RANGE_DAYS) {
+            throw new IllegalArgumentException("El rango de recordatorios debe abarcar entre 1 y 366 días");
         }
 
-        ensureUserReminders(userId, from, to);
+        lockUser(userId);
+        seedRepository.findByCropSheetUserId(userId).forEach(this::generateForSeed);
+        seedlingRepository.findByCropSheetUserId(userId).forEach(this::generateForSeedling);
+        generateWateringForCrops(cropRepository.findByGardenUserId(userId));
 
-        return reminderRepository
-                .findByUserIdAndStatusInAndScheduledDateBetweenOrderByScheduledDateAsc(
-                        userId,
-                        List.of(ReminderStatus.PENDING, ReminderStatus.COMPLETED),
-                        from,
-                        to
-                )
-                .stream()
+        return reminderRepository.findVisibleByUserAndRange(userId, List.of(PENDING, COMPLETED), PENDING,
+                        from, to, today()).stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -85,73 +91,144 @@ public class ReminderService {
         return toResponse(findOwnedEntity(userId, id));
     }
 
+    @Transactional(readOnly = true)
+    public CompletedRemindersResponse findCompleted(Long userId, int page) {
+        if (page < 0 || page > Integer.MAX_VALUE / HISTORY_PAGE_SIZE) {
+            throw new IllegalArgumentException("La página de recordatorios completados no es válida");
+        }
+        var history = reminderRepository.findByUserIdAndStatusOrderByCompletedAtDescIdDesc(
+                userId, COMPLETED, PageRequest.of(page, HISTORY_PAGE_SIZE));
+        return new CompletedRemindersResponse(history.map(this::toResponse).getContent(), history.hasNext());
+    }
+
     @Transactional
     public ReminderResponse complete(Long userId, Long id) {
+        lockUser(userId);
         Reminder reminder = findOwnedEntity(userId, id);
-
-        if (reminder.getStatus() == ReminderStatus.CANCELLED) {
+        if (reminder.getStatus() == CANCELLED) {
             throw new IllegalArgumentException("No se puede completar un recordatorio cancelado");
         }
-        if (reminder.getStatus() == ReminderStatus.COMPLETED) {
-            return toResponse(reminder);
+        if (reminder.getStatus() == COMPLETED) return toResponse(reminder);
+
+        LocalDate day = today();
+        boolean deferredToday = reminder.getType() == ReminderType.WATERING && day.equals(reminder.getRainDeferredOn());
+        if (reminder.getScheduledDate().isAfter(day) && !deferredToday) {
+            throw new IllegalArgumentException("No se puede completar un recordatorio futuro");
         }
 
-        reminder.setStatus(ReminderStatus.COMPLETED);
-        reminder.setCompletedAt(LocalDateTime.now());
-
-        if (SOWING_TYPES.contains(reminder.getType()) && reminder.getSeed() != null) {
-            cancelRelatedPending(
-                    reminderRepository.findBySeedIdAndTypeInAndStatus(
-                            reminder.getSeed().getId(),
-                            SOWING_TYPES,
-                            ReminderStatus.PENDING
-                    ),
-                    reminder.getId()
-            );
+        reminder.setStatus(COMPLETED);
+        reminder.setCompletedAt(LocalDateTime.now(CALENDAR_ZONE).truncatedTo(ChronoUnit.MICROS));
+        switch (reminder.getType()) {
+            case WATERING -> {
+                if (reminder.getCropSheet() != null && reminder.getGarden() != null) {
+                    generateWatering(reminder.getCropSheet(), reminder.getGarden());
+                }
+            }
+            case SOWING_START, SOWING_END_WARNING -> {
+                if (reminder.getSeed() != null) generateForSeed(reminder.getSeed());
+            }
+            case TRANSPLANT_START, TRANSPLANT_END_WARNING -> {
+                if (reminder.getSeedling() != null) generateForSeedling(reminder.getSeedling());
+            }
         }
-
-        if (TRANSPLANT_TYPES.contains(reminder.getType()) && reminder.getSeedling() != null) {
-            cancelRelatedPending(
-                    reminderRepository.findBySeedlingIdAndTypeInAndStatus(
-                            reminder.getSeedling().getId(),
-                            TRANSPLANT_TYPES,
-                            ReminderStatus.PENDING
-                    ),
-                    reminder.getId()
-            );
-        }
-
-        if (reminder.getType() == ReminderType.WATERING && reminder.getCrop() != null) {
-            createNextWatering(reminder.getCrop(), reminder.getScheduledDate());
-        }
-
         return toResponse(reminder);
     }
 
     @Transactional
-    public void generateForSeed(Seed seed) {
-        if (seed.getQuantity() <= 0) {
-            reminderRepository.findBySeedIdAndTypeInAndStatus(seed.getId(), SOWING_TYPES, ReminderStatus.PENDING)
-                    .forEach(reminder -> reminder.setStatus(ReminderStatus.CANCELLED));
-            return;
+    public Map<Long, ReminderResponse> deferWateringByRain(Long userId, LocalDate day,
+                                                          Map<Long, ReminderResponse> evaluated) {
+        lockUser(userId);
+        // A manual completion may have committed while the forecast was in flight.
+        for (ReminderResponse reminder : evaluated.values()) {
+            reminderRepository.deferWateringIfCurrent(reminder.id(), userId, reminder.gardenId(),
+                    reminder.scheduledDate(), day, day.plusDays(1), PENDING, ReminderType.WATERING);
         }
-        generateSowingForSeed(seed, LocalDate.now().getYear());
-        generateSowingForSeed(seed, LocalDate.now().getYear() + 1);
+        Map<Long, ReminderResponse> result = new HashMap<>();
+        for (Reminder reminder : reminderRepository.findAllById(evaluated.keySet())) {
+            if (reminder.getUser().getId().equals(userId) && reminder.getStatus() != CANCELLED) {
+                result.put(reminder.getId(), toResponse(reminder));
+            }
+        }
+        return result;
+    }
+
+    @Transactional
+    public void generateForSeed(Seed seed) {
+        CropSheet sheet = seed.getCropSheet();
+        reconcileSeasons(sheet, seed, null, seed.getQuantity() > 0,
+                reminderRepository.findBySeedId(seed.getId()));
     }
 
     @Transactional
     public void generateForSeedling(Seedling seedling) {
-        if (!seedlingPendingTransplant(seedling)) {
-            cancelPendingSeedling(seedling.getId());
-            return;
-        }
-        generateTransplantForSeedling(seedling, LocalDate.now().getYear());
-        generateTransplantForSeedling(seedling, LocalDate.now().getYear() + 1);
+        CropSheet sheet = seedling.getCropSheet();
+        reconcileSeasons(sheet, null, seedling, seedling.getRemainingQuantity() > 0,
+                reminderRepository.findBySeedlingId(seedling.getId()));
     }
 
-    @Transactional
-    public void generateForCrop(Crop crop) {
-        ensureNextWatering(crop);
+    void generateWatering(CropSheet sheet, Garden garden) {
+        reconcileWatering(sheet, garden, cropRepository.findByCropSheetIdAndGardenId(sheet.getId(), garden.getId()));
+    }
+
+    private void generateWateringForCrops(List<Crop> crops) {
+        var groups = crops.stream().collect(Collectors.groupingBy(
+                crop -> new WateringGroup(crop.getCropSheet().getId(), crop.getGarden().getId())));
+        for (var group : groups.values()) {
+            Crop first = group.getFirst();
+            reconcileWatering(first.getCropSheet(), first.getGarden(), group);
+        }
+    }
+
+    private void reconcileWatering(CropSheet sheet, Garden garden, List<Crop> crops) {
+        LocalDate day = today();
+        Integer frequency = sheet.getWateringFrequencyDays();
+        var pending = reminderRepository.findByCropSheetIdAndGardenIdAndTypeAndStatusOrderByScheduledDateAscIdAsc(
+                sheet.getId(), garden.getId(), ReminderType.WATERING, PENDING);
+        if (frequency == null || frequency <= 0 || crops.isEmpty()) {
+            pending.forEach(reminder -> reminder.setStatus(CANCELLED));
+            return;
+        }
+
+        LocalDate lastWatered = reminderRepository
+                .findFirstByCropSheetIdAndGardenIdAndTypeAndStatusOrderByCompletedAtDescIdDesc(
+                        sheet.getId(), garden.getId(), ReminderType.WATERING, COMPLETED)
+                .map(reminder -> reminder.getCompletedAt() != null
+                        ? reminder.getCompletedAt().toLocalDate() : reminder.getScheduledDate())
+                .orElse(null);
+        var nextWatering = crops.stream()
+                .filter(crop -> crop.getCurrentQuantity() > 0 && crop.getTransplantDate() != null)
+                .map(crop -> {
+                    LocalDate transplant = crop.getTransplantDate();
+                    LocalDate base = lastWatered != null && lastWatered.isAfter(transplant) ? lastWatered : transplant;
+                    LocalDate date = base.plusDays(frequency);
+                    return new ScheduledWatering(crop, date.isBefore(day) ? day : date);
+                })
+                .filter(task -> task.crop().getEndDate() == null || !task.date().isAfter(task.crop().getEndDate()))
+                .min(Comparator.comparing(ScheduledWatering::date).thenComparing(task -> task.crop().getId()));
+        if (nextWatering.isEmpty()) {
+            pending.forEach(reminder -> reminder.setStatus(CANCELLED));
+            return;
+        }
+
+        ScheduledWatering task = nextWatering.get();
+        Reminder next = pending.stream().filter(reminder -> day.equals(reminder.getRainDeferredOn()))
+                .findFirst().orElseGet(() -> pending.isEmpty() ? new Reminder() : pending.getFirst());
+        pending.stream().filter(reminder -> reminder != next).forEach(reminder -> reminder.setStatus(CANCELLED));
+        next.setType(ReminderType.WATERING);
+        next.setScheduledDate(day.equals(next.getRainDeferredOn()) ? day.plusDays(1) : task.date());
+        next.setTitle("Regar " + sheet.getName());
+        next.setDescription("Próximo riego de " + sheet.getName() + " en " + garden.getName() + ".");
+        next.setUser(garden.getUser());
+        next.setCropSheet(sheet);
+        next.setCrop(task.crop());
+        next.setGarden(garden);
+        if (next.getId() == null) reminderRepository.save(next);
+    }
+
+    void refreshForCropSheet(Long sheetId) {
+        seedRepository.findByCropSheetId(sheetId).forEach(this::generateForSeed);
+        seedlingRepository.findByCropSheetId(sheetId).forEach(this::generateForSeedling);
+        generateWateringForCrops(cropRepository.findByCropSheetId(sheetId));
     }
 
     @Transactional
@@ -164,327 +241,121 @@ public class ReminderService {
         reminderRepository.findBySeedlingId(seedlingId).forEach(reminderRepository::delete);
     }
 
-    @Transactional
-    public void deleteForCrop(Long cropId) {
-        reminderRepository.findByCropId(cropId).forEach(reminderRepository::delete);
+    void detachCropFromWatering(Long cropId) {
+        for (Reminder reminder : reminderRepository.findByCropId(cropId)) {
+            if (reminder.getType() == ReminderType.WATERING
+                    && reminder.getCropSheet() != null && reminder.getGarden() != null) {
+                reminder.setCrop(null);
+            } else {
+                reminderRepository.delete(reminder);
+            }
+        }
     }
 
-    private void ensureUserReminders(Long userId, LocalDate from, LocalDate to) {
-        List<Seed> seeds = seedRepository.findByCropSheetUserId(userId);
-        for (Seed seed : seeds) {
-            for (int year = from.getYear(); year <= to.getYear() + 1; year++) {
-                generateSowingForSeed(seed, year);
+    private record WateringGroup(Long sheetId, Long gardenId) {
+    }
+
+    private record ScheduledWatering(Crop crop, LocalDate date) {
+    }
+
+    private void reconcileSeasons(CropSheet sheet, Seed seed, Seedling seedling, boolean eligible,
+                                  List<Reminder> reminders) {
+        boolean sowing = seed != null;
+        ReminderType startType = sowing ? ReminderType.SOWING_START : ReminderType.TRANSPLANT_START;
+        ReminderType warningType = sowing ? ReminderType.SOWING_END_WARNING : ReminderType.TRANSPLANT_END_WARNING;
+        Month startMonth = sowing ? sheet.getSowingStartMonth() : sheet.getTransplantStartMonth();
+        Month endMonth = sowing ? sheet.getSowingEndMonth() : sheet.getTransplantEndMonth();
+        List<Reminder> seasonReminders = reminders.stream()
+                .filter(reminder -> reminder.getType() == startType || reminder.getType() == warningType)
+                .toList();
+        var desired = new LinkedHashSet<SeasonTask>();
+        LocalDate day = today();
+        if (eligible && startMonth != null && endMonth != null) {
+            for (int year = day.getYear() - 1; year <= day.getYear() + 1; year++) {
+                LocalDate start = LocalDate.of(year, startMonth, 1);
+                int endYear = year + (endMonth.getValue() < startMonth.getValue() ? 1 : 0);
+                LocalDate end = YearMonth.of(endYear, endMonth).atEndOfMonth();
+                if (end.isBefore(day) || wasCompletedInSeason(seasonReminders, start, end)) continue;
+                desired.add(new SeasonTask(startType, start));
+                LocalDate warning = end.minusDays(sowing ? 14 : 5);
+                if (!warning.isBefore(start)) desired.add(new SeasonTask(warningType, warning));
             }
         }
 
-        List<Seedling> seedlings = seedlingRepository.findByCropSheetUserId(userId);
-        for (Seedling seedling : seedlings) {
-            if (!seedlingPendingTransplant(seedling)) {
-                continue;
-            }
-            for (int year = from.getYear(); year <= to.getYear() + 1; year++) {
-                generateTransplantForSeedling(seedling, year);
+        for (Reminder reminder : seasonReminders) {
+            if (reminder.getStatus() == PENDING) {
+                var task = new SeasonTask(reminder.getType(), reminder.getScheduledDate());
+                if (desired.remove(task)) applySeasonTask(reminder, task, sheet, seed, seedling);
+                else reminder.setStatus(CANCELLED);
             }
         }
-
-        List<Crop> crops = cropRepository.findByGardenUserId(userId);
-        for (Crop crop : crops) {
-            if (crop.getEndDate() != null && crop.getEndDate().isBefore(from)) {
-                continue;
-            }
-            ensureNextWatering(crop);
+        for (SeasonTask task : desired) {
+            Reminder reminder = seasonReminders.stream()
+                    .filter(candidate -> candidate.getStatus() == CANCELLED
+                            && candidate.getType() == task.type() && candidate.getScheduledDate().equals(task.date()))
+                    .findFirst().orElseGet(Reminder::new);
+            applySeasonTask(reminder, task, sheet, seed, seedling);
+            if (reminder.getId() == null) reminderRepository.save(reminder);
         }
     }
 
-    private void generateSowingForSeed(Seed seed, int year) {
-        if (seed.getQuantity() <= 0) return;
-        CropSheet ficha = seed.getCropSheet();
-        Month mesInicio = ficha.getSowingStartMonth();
-        Month mesFin = ficha.getSowingEndMonth();
-        if (mesInicio == null || mesFin == null) {
-            return;
-        }
-
-        User user = ficha.getUser();
-        LocalDate fechaInicio = LocalDate.of(year, mesInicio, 1);
-        LocalDate fechaAviso = YearMonth.of(year, mesFin).atEndOfMonth().minusDays(SOWING_WARNING_DAYS);
-        String name = ficha.getName();
-
-        createIfAbsent(
-                ReminderType.SOWING_START,
-                fechaInicio,
-                "Inicio de siembra de " + name,
-                "Ha comenzado el periodo de siembra de " + name + ".",
-                user,
-                ficha,
-                seed,
-                null,
-                null,
-                null
-        );
-
-        if (!fechaAviso.isBefore(fechaInicio)) {
-            createIfAbsent(
-                    ReminderType.SOWING_END_WARNING,
-                    fechaAviso,
-                    "Quedan 2 semanas para sembrar " + name,
-                    "El periodo de siembra de " + name + " termina pronto.",
-                    user,
-                    ficha,
-                    seed,
-                    null,
-                    null,
-                    null
-            );
-        }
+    private boolean wasCompletedInSeason(List<Reminder> reminders, LocalDate start, LocalDate end) {
+        return reminders.stream().anyMatch(reminder -> reminder.getStatus() == COMPLETED
+                && !reminder.getScheduledDate().isBefore(start) && !reminder.getScheduledDate().isAfter(end));
     }
 
-    private void generateTransplantForSeedling(Seedling seedling, int year) {
-        CropSheet ficha = seedling.getCropSheet();
-        Month mesInicio = ficha.getTransplantStartMonth();
-        Month mesFin = ficha.getTransplantEndMonth();
-        if (mesInicio == null || mesFin == null) {
-            return;
-        }
-
-        User user = ficha.getUser();
-        LocalDate fechaInicio = LocalDate.of(year, mesInicio, 1);
-        LocalDate fechaAviso = YearMonth.of(year, mesFin).atEndOfMonth().minusDays(TRANSPLANT_WARNING_DAYS);
-        String name = ficha.getName();
-
-        createIfAbsent(
-                ReminderType.TRANSPLANT_START,
-                fechaInicio,
-                "Inicio de trasplante de " + name,
-                "Ha comenzado el periodo de trasplante de " + name + ".",
-                user,
-                ficha,
-                null,
-                seedling,
-                null,
-                null
-        );
-
-        if (!fechaAviso.isBefore(fechaInicio)) {
-            createIfAbsent(
-                    ReminderType.TRANSPLANT_END_WARNING,
-                    fechaAviso,
-                    "Quedan 5 dias para trasplantar " + name,
-                    "El periodo de trasplante de " + name + " termina pronto.",
-                    user,
-                    ficha,
-                    null,
-                    seedling,
-                    null,
-                    null
-            );
-        }
-    }
-
-    private void ensureNextWatering(Crop crop) {
-        if (crop.getCurrentQuantity() == 0
-                || (crop.getEndDate() != null && !crop.getEndDate().isAfter(LocalDate.now()))) {
-            cancelPendingCrop(crop.getId());
-            return;
-        }
-        CropSheet ficha = crop.getCropSheet();
-        Integer frecuencia = ficha.getWateringFrequencyDays();
-        LocalDate transplantDate = crop.getTransplantDate();
-
-        if (frecuencia == null || frecuencia <= 0 || transplantDate == null) {
-            return;
-        }
-        if (reminderRepository.existsByCropIdAndTypeAndStatus(
-                crop.getId(),
-                ReminderType.WATERING,
-                ReminderStatus.PENDING
-        )) {
-            return;
-        }
-
-        LocalDate base = reminderRepository
-                .findFirstByCropIdAndTypeAndStatusOrderByScheduledDateDesc(
-                        crop.getId(),
-                        ReminderType.WATERING,
-                        ReminderStatus.COMPLETED
-                )
-                .map(Reminder::getScheduledDate)
-                .orElse(transplantDate);
-
-        LocalDate proximo = base.plusDays(frecuencia);
-        LocalDate hoy = LocalDate.now();
-        while (proximo.isBefore(hoy)) {
-            proximo = proximo.plusDays(frecuencia);
-        }
-
-        if (crop.getEndDate() != null && proximo.isAfter(crop.getEndDate())) {
-            return;
-        }
-
-        Garden garden = crop.getGarden();
-        String name = ficha.getName();
-        String gardenName = garden.getName();
-
-        Reminder riego = new Reminder();
-        riego.setType(ReminderType.WATERING);
-        riego.setStatus(ReminderStatus.PENDING);
-        riego.setScheduledDate(proximo);
-        riego.setTitle("Regar " + name);
-        riego.setDescription("Proximo riego de " + name + " en " + gardenName + ".");
-        riego.setUser(garden.getUser());
-        riego.setCropSheet(ficha);
-        riego.setCrop(crop);
-        riego.setGarden(garden);
-        reminderRepository.save(riego);
-    }
-
-    private void createNextWatering(Crop crop, LocalDate fechaUltimoRiego) {
-        CropSheet ficha = crop.getCropSheet();
-        Integer frecuencia = ficha.getWateringFrequencyDays();
-        if (crop.getCurrentQuantity() == 0 || frecuencia == null || frecuencia <= 0) {
-            return;
-        }
-
-        LocalDate siguiente = fechaUltimoRiego.plusDays(frecuencia);
-        if (crop.getEndDate() != null && siguiente.isAfter(crop.getEndDate())) {
-            return;
-        }
-
-        if (reminderRepository.existsByCropIdAndTypeAndStatus(
-                crop.getId(),
-                ReminderType.WATERING,
-                ReminderStatus.PENDING
-        )) {
-            return;
-        }
-
-        Garden garden = crop.getGarden();
-        String name = ficha.getName();
-
-        Reminder riego = new Reminder();
-        riego.setType(ReminderType.WATERING);
-        riego.setStatus(ReminderStatus.PENDING);
-        riego.setScheduledDate(siguiente);
-        riego.setTitle("Regar " + name);
-        riego.setDescription("Proximo riego de " + name + " en " + garden.getName() + ".");
-        riego.setUser(garden.getUser());
-        riego.setCropSheet(ficha);
-        riego.setCrop(crop);
-        riego.setGarden(garden);
-        reminderRepository.save(riego);
-    }
-
-    private void createIfAbsent(
-            ReminderType tipo,
-            LocalDate fecha,
-            String title,
-            String description,
-            User user,
-            CropSheet ficha,
-            Seed seed,
-            Seedling seedling,
-            Crop crop,
-            Garden garden
-    ) {
-        if (seed != null && reminderRepository.existsBySeedIdAndTypeAndStatusAndScheduledDate(
-                seed.getId(), tipo, ReminderStatus.PENDING, fecha
-        )) {
-            return;
-        }
-        if (seed != null && reminderRepository.existsBySeedIdAndTypeAndStatusAndScheduledDate(
-                seed.getId(), tipo, ReminderStatus.COMPLETED, fecha
-        )) {
-            return;
-        }
-        if (seedling != null && reminderRepository.existsBySeedlingIdAndTypeAndStatusAndScheduledDate(
-                seedling.getId(), tipo, ReminderStatus.PENDING, fecha
-        )) {
-            return;
-        }
-        if (seedling != null && reminderRepository.existsBySeedlingIdAndTypeAndStatusAndScheduledDate(
-                seedling.getId(), tipo, ReminderStatus.COMPLETED, fecha
-        )) {
-            return;
-        }
-
-        Reminder reminder = new Reminder();
-        reminder.setType(tipo);
-        reminder.setStatus(ReminderStatus.PENDING);
-        reminder.setScheduledDate(fecha);
-        reminder.setTitle(title);
-        reminder.setDescription(description);
-        reminder.setUser(user);
-        reminder.setCropSheet(ficha);
+    private void applySeasonTask(Reminder reminder, SeasonTask task, CropSheet sheet, Seed seed, Seedling seedling) {
+        String name = sheet.getName();
+        String message = switch (task.type()) {
+            case SOWING_START -> "Inicio de siembra de " + name;
+            case SOWING_END_WARNING -> "Quedan 2 semanas para sembrar " + name;
+            case TRANSPLANT_START -> "Inicio de trasplante de " + name;
+            case TRANSPLANT_END_WARNING -> "Quedan 5 días para trasplantar " + name;
+            case WATERING -> throw new IllegalArgumentException("El riego no es un recordatorio de temporada");
+        };
+        reminder.setType(task.type());
+        reminder.setStatus(PENDING);
+        reminder.setScheduledDate(task.date());
+        reminder.setTitle(message);
+        reminder.setDescription(message);
+        reminder.setUser(sheet.getUser());
+        reminder.setCropSheet(sheet);
         reminder.setSeed(seed);
         reminder.setSeedling(seedling);
-        reminder.setCrop(crop);
-        reminder.setGarden(garden);
-        reminderRepository.save(reminder);
     }
 
-    private boolean seedlingPendingTransplant(Seedling seedling) {
-        return seedling.getRemainingQuantity() > 0;
+    private record SeasonTask(ReminderType type, LocalDate date) {
     }
 
-    private void cancelRelatedPending(List<Reminder> pendientes, Long idActual) {
-        for (Reminder pendiente : pendientes) {
-            if (!pendiente.getId().equals(idActual)) {
-                pendiente.setStatus(ReminderStatus.CANCELLED);
-            }
-        }
-    }
-
-    private void cancelPendingSeedling(Long seedlingId) {
-        reminderRepository.findBySeedlingIdAndTypeInAndStatus(
-                seedlingId,
-                TRANSPLANT_TYPES,
-                ReminderStatus.PENDING
-        ).forEach(reminder -> reminder.setStatus(ReminderStatus.CANCELLED));
-    }
-
-    private void cancelPendingCrop(Long cropId) {
-        reminderRepository.findByCropIdAndStatus(cropId, ReminderStatus.PENDING)
-                .forEach(reminder -> reminder.setStatus(ReminderStatus.CANCELLED));
-    }
-
-    private Reminder findEntityById(Long id) {
-        return reminderRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("No existe un recordatorio con id " + id));
+    private void lockUser(Long userId) {
+        userRepository.findLockedById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("No existe un usuario con id " + userId));
     }
 
     private Reminder findOwnedEntity(Long userId, Long id) {
-        Reminder reminder = findEntityById(id);
-
+        Reminder reminder = reminderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("No existe un recordatorio con id " + id));
         if (!reminder.getUser().getId().equals(userId)) {
             throw new ForbiddenException("No puedes acceder al recordatorio con id " + id);
         }
-
         return reminder;
     }
 
     private ReminderResponse toResponse(Reminder reminder) {
-        CropSheet ficha = reminder.getCropSheet();
+        CropSheet sheet = reminder.getCropSheet();
         Garden garden = reminder.getGarden();
         Seed seed = reminder.getSeed();
         Seedling seedling = reminder.getSeedling();
         Crop crop = reminder.getCrop();
-
+        WateringWeather weather = reminder.getStatus() == PENDING && today().equals(reminder.getRainDeferredOn())
+                ? WateringWeather.DEFERRED_BY_RAIN : null;
         return new ReminderResponse(
-                reminder.getId(),
-                reminder.getType(),
-                reminder.getStatus(),
-                reminder.getScheduledDate(),
-                reminder.getCompletedAt(),
-                reminder.getTitle(),
-                reminder.getDescription(),
-                reminder.getUser().getId(),
-                ficha != null ? ficha.getId() : null,
-                ficha != null ? ficha.getName() : null,
-                seed != null ? seed.getId() : null,
-                seedling != null ? seedling.getId() : null,
-                crop != null ? crop.getId() : null,
-                garden != null ? garden.getId() : null,
-                garden != null ? garden.getName() : null
+                reminder.getId(), reminder.getType(), reminder.getStatus(), reminder.getScheduledDate(),
+                reminder.getCompletedAt(), reminder.getTitle(), reminder.getDescription(), reminder.getUser().getId(),
+                sheet != null ? sheet.getId() : null, sheet != null ? sheet.getName() : null,
+                seed != null ? seed.getId() : null, seedling != null ? seedling.getId() : null,
+                crop != null ? crop.getId() : null, garden != null ? garden.getId() : null,
+                garden != null ? garden.getName() : null, weather
         );
     }
 }

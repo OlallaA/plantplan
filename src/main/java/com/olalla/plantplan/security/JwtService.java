@@ -4,12 +4,12 @@ import com.olalla.plantplan.config.JwtProperties;
 import com.olalla.plantplan.entity.Role;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Date;
 
 @Service
@@ -20,7 +20,25 @@ public class JwtService {
 
     public JwtService(JwtProperties properties) {
         this.properties = properties;
-        this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(properties.secret()));
+        this.key = signingKey(properties.secret());
+    }
+
+    private static SecretKey signingKey(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("Set PLANTPLAN_JWT_SECRET to a Base64-encoded signing key");
+        }
+
+        byte[] decoded;
+        try {
+            decoded = Base64.getDecoder().decode(secret);
+        } catch (IllegalArgumentException ignored) {
+            throw new IllegalStateException("PLANTPLAN_JWT_SECRET must be valid Base64");
+        }
+
+        if (decoded.length < 32) {
+            throw new IllegalStateException("PLANTPLAN_JWT_SECRET must contain at least 32 bytes before Base64 encoding");
+        }
+        return Keys.hmacShaKeyFor(decoded);
     }
 
     public String generateToken(Long userId, Role role) {

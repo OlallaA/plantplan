@@ -39,12 +39,9 @@ export function SeedInventoryMessage({ status, onRetry }) {
 
 export function SeedPacket({ seed, example = false }) {
   const { t } = useTranslation()
-  const Packet = example ? 'button' : AppLink
-  const attributes = example ? {
-    type: 'button', 'aria-disabled': true,
-    'aria-label': t('seeds.packetLabel', { name: seed.name, variety: seed.variety, count: seed.quantity }),
-  } : { href: `${cropSheetPath}${seed.cropSheetId}` }
-  return <Packet {...attributes} className={`seed-packet packet-${seed.catalogIconId ?? seed.species ?? 'generic'}${example ? '' : ' crop-sheet-link'}`}>
+  const Packet = example ? 'div' : AppLink
+  const href = example ? undefined : `${cropSheetPath}${seed.cropSheetId}`
+  return <Packet href={href} className={`seed-packet packet-${seed.catalogIconId ?? seed.species ?? 'generic'}${example ? '' : ' crop-sheet-link'}`}>
     <span className="packet-top" aria-hidden="true">{t('seeds.packetBrand')}</span>
     <span className="packet-art"><PlantIllustration catalogIconId={seed.catalogIconId} species={seed.species ?? 'generic'} /></span>
     <strong>{seed.name}</strong><span className="packet-variety">{seed.variety}</span>

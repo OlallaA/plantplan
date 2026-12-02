@@ -28,7 +28,6 @@ export function selectLanguage(language) {
 
 i18n.on('languageChanged', (language) => {
   document.documentElement.lang = language
-  document.title = i18n.t('page.title', { lng: language })
   document.querySelector('meta[name="description"]').content = i18n.t('page.description', { lng: language })
 })
 

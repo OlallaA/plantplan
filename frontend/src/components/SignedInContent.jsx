@@ -11,7 +11,7 @@ function upsert(items, item) {
   return items.some(({ id }) => id === item.id) ? items.map((current) => current.id === item.id ? item : current) : [...items, item]
 }
 
-export default function SignedInContent({ token, page, sheetId, onSignOut }) {
+export default function SignedInContent({ token, userId, page, sheetId, onSignOut }) {
   const [inventory, setInventory] = useState(emptyInventory)
   const [attempt, setAttempt] = useState(0)
 
@@ -106,5 +106,5 @@ export default function SignedInContent({ token, page, sheetId, onSignOut }) {
   if (page === 'seedbed' || page === 'gardens') return <CultivationOverview key={page} page={page}
     inventory={viewInventory} onRetry={retry} token={token} onSignOut={onSignOut} onChanged={updateCultivation} />
 
-  return <Dashboard inventory={viewInventory} onRetry={retry} token={token} onSignOut={onSignOut} />
+  return <Dashboard inventory={viewInventory} onRetry={retry} token={token} userId={userId} onSignOut={onSignOut} />
 }

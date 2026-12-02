@@ -11,6 +11,8 @@ public interface CropRepository extends JpaRepository<Crop, Long> {
 
     List<Crop> findByCropSheetId(Long cropSheetId);
 
+    List<Crop> findByCropSheetIdAndGardenId(Long cropSheetId, Long gardenId);
+
     List<Crop> findByGardenUserId(Long userId);
 }
 

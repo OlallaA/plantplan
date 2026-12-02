@@ -6,8 +6,9 @@ import useGardenWeather from '../lib/useGardenWeather.js'
 import { gardenWeatherEffect } from '../lib/weather.js'
 import GardenWeather from './GardenWeather.jsx'
 import GardenWeatherEffect from './GardenWeatherEffect.jsx'
+import GardenEditor from './GardenEditor.jsx'
 
-export default function GardenCard({ gardens, status = 'ready', onRetry, full = false, token, onSignOut }) {
+export default function GardenCard({ gardens, status = 'ready', onRetry, full = false, token, onSignOut, onGardenSaved }) {
   const { t } = useTranslation()
   const visibleGardens = full ? gardens : gardens.slice(0, limits.gardens)
   const isMultiple = gardens.length > 1
@@ -21,8 +22,8 @@ export default function GardenCard({ gardens, status = 'ready', onRetry, full = 
         <button type="button" className="bank-button" onClick={onRetry}>{t('actions.retry')}</button></div>
         : gardens.length === 0 ? <div className="garden-empty"><SproutMark /><p>{t('garden.empty')}</p></div>
           : <div className={`garden-plots ${isMultiple && !full ? 'multiple-plots' : ''}`}>
-            {visibleGardens.map((garden) => <GardenPlot key={`${garden.id}:${garden.latitude},${garden.longitude}`}
-              garden={garden} token={token} onSignOut={onSignOut} full={full} />)}
+            {visibleGardens.map((garden) => <GardenPlot key={garden.id}
+              garden={garden} token={token} onSignOut={onSignOut} full={full} onGardenSaved={onGardenSaved} />)}
           </div>}
     {!full && <div className="garden-footer">
       {gardens.length > visibleGardens.length && <p>{t('garden.more', { count: gardens.length - visibleGardens.length })}</p>}
@@ -32,7 +33,7 @@ export default function GardenCard({ gardens, status = 'ready', onRetry, full = 
   </section>
 }
 
-function GardenPlot({ garden, token, onSignOut, full }) {
+function GardenPlot({ garden, token, onSignOut, full, onGardenSaved }) {
   const { t } = useTranslation()
   const weather = useGardenWeather(garden, token, onSignOut)
   const effect = gardenWeatherEffect(weather.forecast?.current)
@@ -43,6 +44,8 @@ function GardenPlot({ garden, token, onSignOut, full }) {
     aria-labelledby={`garden-${garden.id}`}>
     {effect && <GardenWeatherEffect key={effect} effect={effect} />}
     <div className="plot-title"><div><h3 id={`garden-${garden.id}`}>{garden.name}</h3><p>{garden.location}</p></div><span>{t('garden.plants', { count: totalPlants(garden.crops) })}</span></div>
+    {token && onGardenSaved && <GardenEditor garden={garden} token={token}
+      onSignOut={onSignOut} onSaved={onGardenSaved} />}
     {token && <GardenWeather gardenId={garden.id} weather={weather} todayOnly={!full} />}
     {groups.length === 0 ? <p className="empty-state">{t('garden.noCrops')}</p> : <>
       <div className="crop-beds">{groups.map((group) => {

@@ -3,11 +3,12 @@ import { useTranslation } from 'react-i18next'
 import AppLink, { catalogHref } from './AppLink.jsx'
 import { getDemoData, scenarios } from '../data/demoData.js'
 import RemindersSection from './RemindersSection.jsx'
+import LiveReminders from './LiveReminders.jsx'
 import SeedBankCard from './SeedBankCard.jsx'
 import SeedbedCard from './SeedbedCard.jsx'
 import GardenCard from './GardenCard.jsx'
 
-export default function Dashboard({ inventory, onRetry, token, onSignOut }) {
+export default function Dashboard({ inventory, onRetry, token, userId, onSignOut }) {
   const { t } = useTranslation()
   const [scenario, setScenario] = useState('one')
   const { seeds, seedbed, gardens, reminders } = getDemoData(t)
@@ -15,7 +16,8 @@ export default function Dashboard({ inventory, onRetry, token, onSignOut }) {
 
   return <>
     <h1 className="sr-only">PlantPlan</h1>
-    <RemindersSection reminders={scenario === 'quiet' ? [] : reminders} />
+    {token ? <LiveReminders token={token} userId={userId} onSignOut={onSignOut} />
+      : <RemindersSection reminders={scenario === 'quiet' ? [] : reminders} />}
     <GardenCard gardens={inventory?.gardens ?? displayedGardens} status={inventory?.status} onRetry={onRetry}
       token={token} onSignOut={onSignOut} />
     <div className="dashboard-catalog">
@@ -27,9 +29,9 @@ export default function Dashboard({ inventory, onRetry, token, onSignOut }) {
       <SeedbedCard seedbed={seedbed} lots={inventory?.lots} status={inventory?.status} onRetry={onRetry} />
       <SeedBankCard seeds={inventory?.seeds ?? seeds} status={inventory?.status} onRetry={onRetry} />
     </div>
-    <aside className="demo-controls" aria-labelledby="demo-controls-heading">
-      <div><h2 id="demo-controls-heading">{t('demo.heading')}</h2><p>{t(inventory ? 'demo.remaining' : 'demo.noSave')}</p></div>
-      {!inventory && <><div className="scenario-field">
+    {!inventory && <aside className="demo-controls" aria-labelledby="demo-controls-heading">
+      <div><h2 id="demo-controls-heading">{t('demo.heading')}</h2><p>{t('demo.noSave')}</p></div>
+      <div className="scenario-field">
         <label htmlFor="scenario">{t('demo.scenario')}</label>
         <select id="scenario" value={scenario} onChange={(event) => setScenario(event.target.value)}>
           {scenarios.map((item) => <option value={item} key={item}>{t(`demo.scenarios.${item}`)}</option>)}
@@ -38,7 +40,7 @@ export default function Dashboard({ inventory, onRetry, token, onSignOut }) {
       <p className="sr-only" role="status">{t('demo.scenarioStatus', {
         scenario: t(`demo.scenarios.${scenario}`),
         gardens: t('garden.count', { count: displayedGardens.length }),
-      })}</p></>}
-    </aside>
+      })}</p>
+    </aside>}
   </>
 }

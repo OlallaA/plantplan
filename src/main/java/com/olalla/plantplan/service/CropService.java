@@ -71,6 +71,7 @@ public class CropService {
 
     @Transactional
     public CropResponse create(Long userId, CropCreateRequest request) {
+        cropSheetService.lockUser(userId);
         CropSheet cropSheet = cropSheetService.findOwnedEntity(userId, request.cropSheetId());
         Garden garden = findOwnedGarden(userId, request.gardenId());
         return create(cropSheet, garden, request);
@@ -100,7 +101,7 @@ public class CropService {
         );
 
         Crop saved = cropRepository.save(crop);
-        reminderService.generateForCrop(saved);
+        reminderService.generateWatering(cropSheet, garden);
         return toResponse(saved);
     }
 
@@ -110,6 +111,8 @@ public class CropService {
         Crop crop = findOwnedEntity(userId, id);
         CropSheet cropSheet = cropSheetService.findOwnedEntity(userId, request.cropSheetId());
         Garden garden = findOwnedGarden(userId, request.gardenId());
+        CropSheet previousSheet = crop.getCropSheet();
+        Garden previousGarden = crop.getGarden();
 
         applyRequest(
                 crop,
@@ -122,7 +125,10 @@ public class CropService {
                 garden
         );
 
-        reminderService.generateForCrop(crop);
+        if (!previousSheet.getId().equals(cropSheet.getId()) || !previousGarden.getId().equals(garden.getId())) {
+            reminderService.generateWatering(previousSheet, previousGarden);
+        }
+        reminderService.generateWatering(cropSheet, garden);
         return toResponse(crop);
     }
 
@@ -133,7 +139,7 @@ public class CropService {
         int current = crop.getCurrentQuantity();
         request.validateAgainst(current);
         crop.recordLoss(current - request.quantity());
-        reminderService.generateForCrop(crop);
+        reminderService.generateWatering(crop.getCropSheet(), crop.getGarden());
         return toResponse(crop);
     }
 
@@ -141,8 +147,9 @@ public class CropService {
     public void delete(Long userId, Long id) {
         cropSheetService.lockUser(userId);
         Crop crop = findOwnedEntity(userId, id);
-        reminderService.deleteForCrop(id);
+        reminderService.detachCropFromWatering(id);
         cropRepository.delete(crop);
+        reminderService.generateWatering(crop.getCropSheet(), crop.getGarden());
     }
 
     private void applyRequest(

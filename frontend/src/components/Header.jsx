@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { languages, selectLanguage } from '../i18n.js'
-import AppLink, { catalogHref, homeHref, seedBankHref, usePathname } from './AppLink.jsx'
+import AppLink, { catalogHref, homeHref, loginHref, usePathname } from './AppLink.jsx'
 
 export default function Header({ user, onSignOut }) {
   const { t, i18n } = useTranslation()
@@ -40,7 +40,7 @@ export function UserMenu({ user, onSignOut }) {
     if (event.key === 'Escape' && menu.current.open) closeMenu()
   }
   return <details ref={menu} className="user-menu">
-    <summary aria-label={t('header.userOptions')} onKeyDown={closeWithEscape}>
+    <summary aria-label={t('header.mySpace')} onKeyDown={closeWithEscape}>
       <span className="user-avatar" aria-hidden="true">
         <img src={`${import.meta.env.BASE_URL}favicon.svg`} width="25" height="25" alt="" />
       </span>
@@ -50,7 +50,7 @@ export function UserMenu({ user, onSignOut }) {
       <p>{user?.name || t('header.yourAccount')}</p>
       <ul>
         {user ? <li><button type="button" onKeyDown={closeWithEscape} onClick={() => { closeMenu(); onSignOut() }}>{t('header.signOut')}</button></li>
-          : <li><AppLink href={seedBankHref} onClick={closeMenu} onKeyDown={closeWithEscape}>{t('auth.signIn')}</AppLink></li>}
+          : <li><AppLink href={loginHref} onClick={closeMenu} onKeyDown={closeWithEscape}>{t('auth.signIn')}</AppLink></li>}
       </ul>
     </nav>
   </details>

@@ -32,6 +32,34 @@ public class OpenMeteoWeatherProvider implements WeatherProvider {
     }
 
     @Override
+    public List<RainfallDay> fetchRecentAndExpectedRainfall(double latitude, double longitude) {
+        try {
+            RainfallResponse response = weatherRestClient.get()
+                    .uri(uriBuilder -> uriBuilder.path("/v1/forecast")
+                            .queryParam("latitude", latitude)
+                            .queryParam("longitude", longitude)
+                            .queryParam("daily", "rain_sum,showers_sum")
+                            .queryParam("timezone", "auto")
+                            .queryParam("past_days", 1)
+                            .queryParam("forecast_days", 1)
+                            .build())
+                    .retrieve().body(RainfallResponse.class);
+            if (response == null || response.daily() == null || response.daily().time() == null) return List.of();
+
+            RainfallDaily daily = response.daily();
+            List<RainfallDay> days = new ArrayList<>();
+            for (int i = 0; i < daily.time().size(); i++) {
+                Double rain = valueAt(daily.rainSum(), i);
+                Double showers = valueAt(daily.showersSum(), i);
+                days.add(new RainfallDay(daily.time().get(i), rain != null && showers != null ? rain + showers : null));
+            }
+            return days;
+        } catch (RestClientException exception) {
+            throw new WeatherProviderException("No se pudo obtener la lluvia del huerto", exception);
+        }
+    }
+
+    @Override
     public WeatherForecastData fetchForecast(double latitude, double longitude, int forecastDays) {
         try {
             OpenMeteoApiResponse response = weatherRestClient.get()
@@ -106,6 +134,18 @@ public class OpenMeteoWeatherProvider implements WeatherProvider {
             return null;
         }
         return values.get(index);
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record RainfallResponse(RainfallDaily daily) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record RainfallDaily(
+            List<LocalDate> time,
+            @JsonProperty("rain_sum") List<Double> rainSum,
+            @JsonProperty("showers_sum") List<Double> showersSum
+    ) {
     }
 
     private static LocalDateTime parseDateTime(String value) {
