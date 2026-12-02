@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 import AppLink, { catalogHref, cropSheetPath, homeHref } from './AppLink.jsx'
-import CultivationForm, { GardenCreationForm, GardenField, QuantityField } from './CultivationForm.jsx'
+import CultivationForm, { GardenField, QuantityField } from './CultivationForm.jsx'
+import GardenForm from './GardenForm.jsx'
 import LoginForm from './LoginForm.jsx'
 import CatalogIcon from './CatalogIcon.jsx'
 
@@ -51,9 +52,15 @@ function RequestStatus({ request, errorText = 'catalog.loadError' }) {
 }
 
 export default function CatalogPage({ catalogId, session, onLogin, expired, onSignOut }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const catalog = useCatalogRequest('/catalog')
   const crop = catalog.items?.find(({ id }) => id === catalogId)
+  const title = crop ? localName(crop, i18n.resolvedLanguage)
+    : catalogId && catalog.status === 'ready' ? t('catalog.notFound') : t('catalog.heading')
+
+  useEffect(() => {
+    document.title = `${title} · PlantPlan`
+  }, [title])
 
   return <div className="bank-page">
     <AppLink className="bank-button" href={catalogId ? catalogHref : homeHref}>
@@ -212,7 +219,7 @@ function CatalogGardenEntry({ crop, name, token, onSignOut }) {
     token={token} onSignOut={onSignOut} gardens={gardens} />
     : <>
       <p className="flow-empty">{t('flow.gardenRequired')}</p>
-      <GardenCreationForm token={token} onSignOut={onSignOut} onSaved={setCreatedGarden} />
+      <GardenForm token={token} onSignOut={onSignOut} onSaved={setCreatedGarden} />
     </>
 }
 

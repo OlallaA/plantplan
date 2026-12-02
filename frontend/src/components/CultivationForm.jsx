@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 
 export default function CultivationForm({ token, onSignOut, path, action, conflict, payload, onSaved, children,
-  disabled = false, onBusyChange }) {
+  disabled = false, onBusyChange, method, validate, onCancel }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -12,12 +12,18 @@ export default function CultivationForm({ token, onSignOut, path, action, confli
     event.preventDefault()
     if (busy || disabled) return
     const form = event.currentTarget
-    const body = payload(new FormData(form))
+    const fields = new FormData(form)
+    const body = payload(fields)
+    const validationError = validate?.(body, fields)
+    if (validationError) {
+      setError(validationError)
+      return
+    }
     setBusy(true)
     onBusyChange?.(true)
     setError(null)
     try {
-      const result = await apiRequest(path, { token, body })
+      const result = await apiRequest(path, { token, body, method })
       form.reset()
       onSaved(result)
     } catch (failure) {
@@ -34,6 +40,7 @@ export default function CultivationForm({ token, onSignOut, path, action, confli
       {children}
       {error && <p className="form-error" role="alert">{t(error)}</p>}
       <button type="submit" className="bank-button bank-button-primary">{t(busy ? 'actions.saving' : action)}</button>
+      {onCancel && <button type="button" className="bank-button" onClick={onCancel}>{t('actions.cancel')}</button>}
     </fieldset>
   </form>
 }
@@ -51,12 +58,4 @@ export function GardenField({ gardens }) {
       {gardens.map((garden) => <option key={garden.id} value={garden.id}>{garden.name}</option>)}
     </select>
   </label>
-}
-
-export function GardenCreationForm({ onSaved, ...requestProps }) {
-  const { t } = useTranslation()
-  return <CultivationForm {...requestProps} path="/gardens" action="actions.createGarden"
-    payload={(fields) => ({ name: fields.get('name').trim() })} onSaved={onSaved}>
-    <label>{t('flow.gardenName')}<input name="name" maxLength={100} required /></label>
-  </CultivationForm>
 }

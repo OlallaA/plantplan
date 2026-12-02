@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 
@@ -12,7 +12,19 @@ export default function QuantityEditor({ path, quantity, quantityLabel, token, d
   const [edit, setEdit] = useState(null)
   const [feedback, setFeedback] = useState(null)
   const [saving, setSaving] = useState(false)
+  const editor = useRef(null)
+  const returnFocus = useRef(false)
   const countLabel = (count) => t(quantityLabel, { count })
+
+  useLayoutEffect(() => {
+    if (edit) {
+      returnFocus.current = true
+    } else if (returnFocus.current && !disabled) {
+      returnFocus.current = false
+      const target = editor.current?.querySelector('.quantity-edit-button') ?? editor.current
+      target?.focus()
+    }
+  }, [disabled, edit])
 
   function review(event) {
     event.preventDefault()
@@ -63,7 +75,7 @@ export default function QuantityEditor({ path, quantity, quantityLabel, token, d
     }
   }
 
-  return <div className="quantity-editor" aria-busy={saving}>
+  return <div ref={editor} tabIndex={-1} className="quantity-editor" aria-busy={saving}>
     {edit === null ? <div className="quantity-line">
       <strong>{countLabel(quantity)}</strong>
       {quantity > 0 && <button type="button" className="bank-button quantity-edit-button" disabled={disabled}

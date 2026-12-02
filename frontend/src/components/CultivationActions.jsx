@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import CultivationForm, { GardenCreationForm, GardenField, QuantityField } from './CultivationForm.jsx'
+import CultivationForm, { GardenField, QuantityField } from './CultivationForm.jsx'
+import GardenForm from './GardenForm.jsx'
 import LotDate from './LotDate.jsx'
 import QuantityEditor from './QuantityEditor.jsx'
 
@@ -68,7 +69,7 @@ export default function CultivationActions({ sheetId, stock, seeds, lots, crops,
 
     {gardens.length === 0 && <details className="flow-card flow-create-garden">
       <summary>{t('actions.createGarden')}</summary>
-      <GardenCreationForm {...requestProps} onSaved={(garden) => saved({ garden }, 'flow.gardenCreated')} />
+      <GardenForm {...requestProps} onSaved={(garden) => saved({ garden }, 'flow.gardenCreated')} />
     </details>}
 
     <div className="flow-inventory">

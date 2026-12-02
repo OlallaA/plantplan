@@ -16,7 +16,10 @@
   --color-cream: #f6f3e9;
 }
 
-:root { font-family: var(--font-sans); color: #344337; background: #f6f3e9; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+:root {
+  --control-border: #66735b;
+  font-family: var(--font-sans); color: #344337; background: #f6f3e9; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
+}
 * { box-sizing: border-box; }
 html { scrollbar-gutter: stable; }
 body { margin: 0; min-width: 0; background-image: radial-gradient(#655b3710 .6px, transparent .6px); background-size: 6px 6px; }
@@ -27,7 +30,8 @@ a { color: inherit; }
 button:not(:disabled), summary, select { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 button[aria-disabled="true"] { cursor: not-allowed; }
-:focus-visible { outline: 3px solid #245c48; outline-offset: 5px; border-radius: 5px; }
+:focus-visible { outline: 3px solid #245c48; outline-offset: 3px; border-radius: 5px; }
+:where(button, summary) { min-inline-size: 24px; min-block-size: 24px; }
 ::selection { background: #d7e3ba; color: #203f2c; }
 h1, h2, h3, p { margin: 0; }
 ul { padding: 0; margin: 0; list-style: none; }
@@ -42,7 +46,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .brand-light { font-weight: 600; }
 .brand-mark { width: 43px; height: 47px; display: grid; place-items: center; }
 .brand-mark img { width: 43px; height: auto; }
-.language-select { min-height: 44px; max-width: 100%; border: 1px solid #b8c2a6; border-radius: 8px; background: #fafbf1; color: #3b5439; padding-inline: 8px; font-size: 13px; }
+.language-select { min-height: 44px; max-width: 100%; border: 1px solid var(--control-border); border-radius: 8px; background: #fafbf1; color: #3b5439; padding-inline: 8px; font-size: 13px; }
 .language-select:hover { border-color: #526e45; }
 .user-menu { position: relative; z-index: 10; }
 .user-menu summary { display: flex; align-items: center; gap: 9px; min-height: 44px; border-radius: 24px; font-size: 13px; font-weight: 600; list-style: none; }
@@ -59,6 +63,9 @@ ul { padding: 0; margin: 0; list-style: none; }
 .reminders-section { margin-block: 23px 26px; }
 .section-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
 .section-line h2 { font-size: 14px; font-weight: 650; }
+.reminder-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.completed-reminders { display: grid; gap: 14px; margin-top: 16px; }
+.completed-reminders h1 { font-size: 20px; font-weight: 650; }
 .reminder-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 13px; }
 .reminder { display: flex; gap: 12px; align-items: center; padding: 13px 15px; border: 1px solid #d8deca; border-radius: 13px; background: #eef1e4d9; }
 .task-icon { flex-shrink: 0; display: grid; place-items: center; width: 39px; height: 39px; border-radius: 12px; background: #e0e9d9; color: #42614a; }
@@ -66,12 +73,20 @@ ul { padding: 0; margin: 0; list-style: none; }
 .task-transplant { color: #826641; background: #ebe3cf; }
 .task-sowing { color: #657c44; background: #e4e9d4; }
 .reminder-description { flex: 1; min-width: 0; }
-.reminder-task { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 10px; color: #5d6954; }
+.reminder-task { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 10px; color: #4e5947; }
 .reminder-task time { font-size: 9px; border: 1px solid #d5dac8; border-radius: 4px; padding: 1px 5px; background: #f9faef; }
 .reminder-description strong { display: block; font-size: 13px; font-weight: 600; margin-top: 3px; }
-.complete-reminder { display: grid; place-items: center; background: none; border: none; min-width: 44px; min-height: 44px; flex-shrink: 0; }
-.complete-reminder svg { width: 24px; height: 24px; border: 1px solid #9ba68b; border-radius: 50%; color: #64744f; padding: 3px; }
-.reminders-note { font-size: 10px; color: #67715d; margin-top: 8px; }
+.reminder-garden, .reminder-weather { display: block; font-size: 12px; color: #485640; }
+.reminder-weather { margin-top: 4px; }
+.reminder-override { margin-top: 6px; }
+.complete-reminder { position: relative; display: grid; place-items: center; background: none; border: none; min-width: 44px; min-height: 44px; flex-shrink: 0; }
+.complete-reminder svg { width: 24px; height: 24px; border: 1px solid var(--control-border); border-radius: 50%; color: #536342; padding: 3px; }
+.complete-reminder:not(:disabled, [aria-disabled="true"]) { cursor: pointer; }
+.complete-reminder:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) svg { background: #315840; border-color: #315840; color: #fff; }
+.reminder-tooltip { display: none; position: absolute; z-index: 2; inset-inline-end: 0; inset-block-end: 100%; padding: 5px 8px;
+  border-radius: 6px; background: #315840; color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.complete-reminder:not(:disabled):is(:hover, :focus-visible) .reminder-tooltip { display: block; }
+.reminders-note { font-size: 10px; color: #53604e; margin-top: 8px; }
 .empty-reminders { background: #edf1e4; border: 1px solid #d8dfcc; padding: 18px; border-radius: 12px; font-size: 13px; }
 .cultivation-card { border: 1px solid #dcdccb; background: #fdfbf4e8; border-radius: 20px; padding: 25px 25px 0; overflow: hidden; box-shadow: 0 3px 10px #554b2c04; }
 .card-heading { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
@@ -185,8 +200,8 @@ ul { padding: 0; margin: 0; list-style: none; }
 .garden-sky-moon { position: absolute; top: 10%; right: 8%; width: 34px; aspect-ratio: 1; border-radius: 50%; box-shadow: -8px 5px 0 #fff0bf; filter: drop-shadow(0 0 10px #fbebbd66); }
 .plot-title { display: flex; justify-content: space-between; gap: 15px; align-items: center; }
 .plot-title h3 { font: 400 18px var(--font-sans); color: #3b5339; }
-.plot-title p { color: #6c745c; font-size: 10px; margin-top: 4px; }
-.plot-title > span { font-size: 10px; color: #596b45; border: 1px solid #d5ddc4; border-radius: 20px; padding: 4px 9px; }
+.plot-title p { color: #505d48; font-size: 10px; margin-top: 4px; }
+.plot-title > span { font-size: 10px; color: #4c5944; border: 1px solid #d5ddc4; border-radius: 20px; padding: 4px 9px; }
 .garden-weather { margin-top: 14px; padding: 13px; border: 1px solid #d0ded8; border-radius: 10px; background: #eff5ef; color: #304e42; font-size: 13px; }
 .garden-weather-today { padding: 14px 16px; background: linear-gradient(112deg, #f2f6eb, #e8f1e9); }
 .garden-plot:is(.garden-plot-clouds, .garden-plot-snow, .garden-plot-fog) .garden-weather { background: #f2f7f29e; }
@@ -196,10 +211,11 @@ ul { padding: 0; margin: 0; list-style: none; }
 .garden-plot-night :is(.plot-title h3, .plot-title p, .plot-title > span, .garden-weather-heading a, .garden-weather-metrics dt, .garden-weather-days li > span, .crop-bed > p > span, .additional-plants, .empty-state) { color: #e0ebed; }
 .garden-plot-night .plot-title > span { border-color: #9baeb7; }
 .garden-plot-night .garden-weather-days li { background: #304765b3; border-color: #70849c; }
+.garden-plot-night :focus-visible:not(.bank-form *) { outline-color: #fffdf6; }
 .garden-weather-stale { margin-top: 8px; }
 .garden-weather-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .garden-weather-heading h4, .garden-weather-forecast-title { font-size: 14px; font-weight: 650; }
-.garden-weather-heading a { font-size: 12px; color: #4b665b; text-decoration: underline; }
+.garden-weather-heading a { display: inline-flex; align-items: center; min-height: 24px; font-size: 12px; color: #4b665b; text-decoration: underline; }
 .garden-weather > p, .garden-weather-error { margin-top: 6px; }
 .garden-weather-error { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .garden-weather-current { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; margin-top: 9px; }
@@ -222,7 +238,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .soil-row svg { width: 50px; height: 87px; }
 .crop-bed > p { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px 7px; margin-top: 10px; font-size: 11px; }
 .crop-bed strong { font-weight: 600; }
-.crop-bed > p > span { color: #646f54; font-size: 10px; }
+.crop-bed > p > span { color: #4c5944; font-size: 10px; }
 .garden-footer { display: flex; justify-content: flex-end; align-items: center; gap: 16px; padding-block: 13px; }
 .garden-footer > p { margin-right: auto; font: 12px/1.5 var(--font-sans); color: #626f52; }
 .multiple-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -230,7 +246,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .multiple-plots .garden-plot { padding-inline: 15px; }
 .multiple-plots .soil-row svg { width: 36px; height: 59px; }
 .multiple-plots .soil-row { min-height: 75px; padding-inline: 1px; }
-.additional-plants { font-size: 11px; line-height: 1.6; margin-top: 15px; color: #5e6c50; }
+.additional-plants { font-size: 11px; line-height: 1.6; margin-top: 15px; color: #4c5944; }
 .empty-state { padding-block: 30px; font-size: 13px; line-height: 1.6; color: #5d6b50; }
 .garden-empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 25px 10px 35px; text-align: center; }
 .garden-empty > svg { width: 65px; height: 65px; color: #78925b; }
@@ -240,12 +256,12 @@ ul { padding: 0; margin: 0; list-style: none; }
 .demo-controls p { color: #637057; font-size: 11px; margin-top: 4px; line-height: 1.6; }
 .scenario-field { display: flex; align-items: center; gap: 12px; }
 .scenario-field label { font-size: 11px; color: #5d694f; }
-.scenario-field select { min-height: 44px; max-width: 100%; border: 1px solid #b8c2a6; border-radius: 8px; background: #fafbf1; padding: 8px 30px 8px 10px; font-size: 12px; color: #3b5439; }
+.scenario-field select { min-height: 44px; max-width: 100%; border: 1px solid var(--control-border); border-radius: 8px; background: #fafbf1; padding: 8px 30px 8px 10px; font-size: 12px; color: #3b5439; }
 .scenario-field select:hover { border-color: #526e45; }
 .site-footer { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; padding-block: 28px 33px; font-size: 10px; color: #69715d; }
 .site-footer > span:first-child { font: 700 19px/1.1 var(--font-brand); color: #4b6546; }
 
-.bank-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 7px 13px; border: 1px solid #b8c2a6; border-radius: 8px; color: #315840; background: #fafbf1; font-size: 13px; font-weight: 600; text-align: center; text-decoration: none; }
+.bank-button { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 44px; padding: 7px 13px; border: 1px solid var(--control-border); border-radius: 8px; color: #315840; background: #fafbf1; font-size: 13px; font-weight: 600; text-align: center; text-decoration: none; }
 .bank-button:not(:disabled):hover { background: #e9eddc; }
 .bank-button-primary { color: #fff; background: #315840; border-color: #315840; }
 .bank-button-primary:not(:disabled):hover { background: #254633; }
@@ -275,7 +291,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .catalog-facts small { display: block; margin-top: 3px; color: #526448; }
 .catalog-note, .catalog-water, .catalog-result { margin-top: 12px; font-size: 14px; }
 .catalog-sources { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 13px; }
-.catalog-sources a { color: #315840; text-decoration: underline; }
+.catalog-sources a { display: inline-flex; align-items: center; min-height: 24px; color: #315840; text-decoration: underline; }
 .catalog-result a { margin-top: 8px; }
 .bank-panel > .login-card { margin-top: 14px; }
 .bank-panel > .login-card h3 { font-size: 18px; }
@@ -288,7 +304,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .bank-form { margin-top: 15px; }
 .bank-form fieldset { display: grid; gap: 13px; min-width: 0; }
 .bank-form label { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 600; }
-.bank-form :is(input, select, textarea) { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #b8c2a6; border-radius: 8px; background: #fffdf6; font: 400 14px var(--font-sans); }
+.bank-form :is(input, select, textarea) { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--control-border); border-radius: 8px; background: #fffdf6; color: #344337; font: 400 14px var(--font-sans); }
 .bank-form button { justify-self: start; }
 .bank-form p { font-size: 13px; }
 .form-error { color: #8a3429; }
@@ -316,7 +332,7 @@ ul { padding: 0; margin: 0; list-style: none; }
 .flow-inventory { display: grid; gap: 14px; margin-block: 9px 18px; }
 .flow-inventory .flow-lots { grid-template-columns: minmax(0, 1fr); }
 .flow-card { min-width: 0; padding: 11px 13px; border: 1px solid #d8deca; border-radius: 10px; background: #f7f8ee; }
-.flow-card > summary { min-height: 30px; color: #315840; font-size: 14px; font-weight: 600; }
+.flow-card > summary { min-height: 44px; align-content: center; color: #315840; font-size: 14px; font-weight: 600; }
 .flow-card > p, .flow-empty, .flow-lot-title, .flow-notice { font-size: 13px; }
 .flow-lot-title { display: grid; gap: 3px; overflow-wrap: anywhere; }
 .flow-transplant { margin-top: 9px; color: #315840; font-size: 13px; }
@@ -325,10 +341,10 @@ ul { padding: 0; margin: 0; list-style: none; }
 .quantity-editor + .flow-lot-title { margin-top: 4px; color: #526448; }
 .quantity-line, .quantity-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .quantity-line { justify-content: space-between; }
-.quantity-edit-button { min-height: 36px; padding: 5px 9px; }
+.quantity-edit-button { padding: 5px 9px; }
 .quantity-form, .quantity-review { display: grid; gap: 9px; }
 .quantity-form label { display: grid; width: fit-content; gap: 4px; font-weight: 600; }
-.quantity-form input { width: 9rem; max-width: 100%; min-height: 44px; padding: 7px 9px; border: 1px solid #b8c2a6; border-radius: 8px; background: #fffdf6; }
+.quantity-form input { width: 9rem; max-width: 100%; min-height: 44px; padding: 7px 9px; border: 1px solid var(--control-border); border-radius: 8px; background: #fffdf6; }
 .quantity-review { padding: 10px; border: 1px solid #cbd5bb; border-radius: 8px; background: #edf1e3; }
 .quantity-review p { display: grid; gap: 3px; color: #315840; }
 .quantity-feedback { margin-top: 6px; color: #526448; }
@@ -345,6 +361,23 @@ ul { padding: 0; margin: 0; list-style: none; }
 .lot-date { font-size: 11px; color: #5d6b50; margin-top: 4px; }
 .cultivation-card.full-garden-card { padding-bottom: 20px; }
 .full-garden-card .garden-plots { display: grid; gap: 14px; }
+.garden-location { display: grid; gap: 6px; min-width: 0; }
+.garden-location-hint, .garden-location-status, .garden-location-source { font-size: 12px; }
+.garden-location-status:empty { display: none; }
+.garden-location-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.garden-location-results { background: #fffdf6; border: 1px solid #b8c2a6; border-radius: 8px; max-height: 16rem; overflow-y: auto; }
+.garden-location-results button { display: block; width: 100%; min-height: 44px; padding: 10px; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.garden-location-results li + li { border-top: 1px solid #e5e8db; }
+.garden-location-results button:hover { background: #e9eddc; }
+.garden-location-results button[aria-selected="true"] { background: #315840; color: #fff; }
+.garden-location summary { cursor: pointer; width: fit-content; min-height: 44px; align-content: center; font-size: 13px; font-weight: 600; }
+.garden-location details > p { margin-block: 6px; }
+.garden-coordinates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 8px; }
+.garden-location-source { display: inline-flex; align-items: center; min-height: 24px; justify-self: start; text-decoration: underline; }
+.garden-editor { margin-top: 12px; }
+.garden-editor .bank-form { padding: 14px; border: 1px solid #d6dec6; border-radius: 10px; background: #fafbf1; color: #315840; }
+.garden-editor .flow-notice { color: inherit; }
+.garden-editor [aria-disabled="true"] { opacity: .7; }
 .full-garden-card .crop-beds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 14px; }
 .full-garden-card .plot-title h3 { overflow-wrap: anywhere; }
 
@@ -366,7 +399,7 @@ ul { padding: 0; margin: 0; list-style: none; }
   .brand { font-size: 26px; gap: 7px; }
   .brand-mark, .brand-mark img { width: 35px; }
   .section-line { align-items: flex-start; }
-  .section-line > .pending-action { min-height: auto; justify-content: flex-end; max-width: 175px; text-align: right; }
+  .section-line > .pending-action { justify-content: flex-end; max-width: 175px; text-align: right; }
   .reminder-list { grid-template-columns: 1fr; gap: 8px; }
   .reminder { padding: 8px 12px; }
   .reminder-description { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

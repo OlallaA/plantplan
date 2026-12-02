@@ -36,6 +36,8 @@ public class Reminder {
 
     private LocalDateTime completedAt;
 
+    private LocalDate rainDeferredOn;
+
     @Column(nullable = false)
     private String title;
 
@@ -95,6 +97,10 @@ public class Reminder {
 
     public void setScheduledDate(LocalDate scheduledDate) {
         this.scheduledDate = scheduledDate;
+    }
+
+    public LocalDate getRainDeferredOn() {
+        return rainDeferredOn;
     }
 
     public LocalDateTime getCompletedAt() {

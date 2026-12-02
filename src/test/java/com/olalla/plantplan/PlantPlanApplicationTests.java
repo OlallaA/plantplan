@@ -1,12 +1,17 @@
 package com.olalla.plantplan;
 
+import com.olalla.plantplan.exception.WeatherProviderException;
+import com.olalla.plantplan.weather.WeatherProvider;
+import com.olalla.plantplan.weather.WeatherProvider.RainfallDay;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -15,12 +20,23 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -43,11 +59,25 @@ class PlantPlanApplicationTests {
         registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.H2Dialect");
     }
 
+    @DynamicPropertySource
+    static void isolatedSigningKey(DynamicPropertyRegistry registry) {
+        byte[] key = new byte[32];
+        new SecureRandom().nextBytes(key);
+        String encodedKey = Base64.getEncoder().encodeToString(key);
+        registry.add("plantplan.jwt.secret", () -> encodedKey);
+    }
+
     @LocalServerPort
     private int port;
 
     @Autowired
     private DataSource dataSource;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @MockitoBean
+    private WeatherProvider weatherProvider;
 
     @Autowired
     private ObjectMapper json;
@@ -138,6 +168,402 @@ class PlantPlanApplicationTests {
         assertEquals(403, request("GET", "/api/users", otherToken, null).statusCode());
         assertEquals(0, body(request("GET", "/api/gardens", otherToken, null)).size());
         assertEquals(200, request("GET", path, ownerToken, null).statusCode());
+    }
+
+    @Test
+    void deletingGardenRemovesItsCropsAndRemindersButKeepsTheSharedInventory() throws Exception {
+        JsonNode account = registerAndLogin();
+        String token = account.path("token").asString();
+        long user = account.path("user").path("id").asLong();
+        long garden = createRecord(token, "gardens", Map.of("name", "Garden to delete"));
+        var cultivation = linkedCultivation(token, garden);
+        long gardenReminder = addReminder(user, "garden_id", garden);
+        long cropReminder = addReminder(user, "crop_id", cultivation.crop());
+        long seedReminder = addReminder(user, "seed_id", cultivation.seed());
+        long siblingGarden = createRecord(token, "gardens", Map.of("name", "Garden to keep"));
+        long siblingCrop = createRecord(token, "crops", Map.of(
+                "gardenId", siblingGarden, "cropSheetId", cultivation.sheet(), "initialQuantity", 2));
+        long siblingReminder = addReminder(user, "crop_id", siblingCrop);
+
+        assertStatus(204, "DELETE", "gardens/" + garden, token);
+        assertStatus(404, "GET", "gardens/" + garden, token);
+        assertStatus(404, "GET", "crops/" + cultivation.crop(), token);
+        assertStatus(404, "GET", "reminders/" + gardenReminder, token);
+        assertStatus(404, "GET", "reminders/" + cropReminder, token);
+        assertStatus(200, "GET", "crop-sheets/" + cultivation.sheet(), token);
+        assertStatus(200, "GET", "seeds/" + cultivation.seed(), token);
+        assertStatus(200, "GET", "seedlings/" + cultivation.seedling(), token);
+        assertStatus(200, "GET", "crops/" + siblingCrop, token);
+        assertStatus(200, "GET", "reminders/" + seedReminder, token);
+        assertStatus(200, "GET", "reminders/" + siblingReminder, token);
+    }
+
+    @Test
+    void deletingCropSheetRemovesItsInventoryAndRemindersButKeepsTheGarden() throws Exception {
+        JsonNode account = registerAndLogin();
+        String token = account.path("token").asString();
+        long user = account.path("user").path("id").asLong();
+        long garden = createRecord(token, "gardens", Map.of("name", "Shared garden"));
+        var cultivation = linkedCultivation(token, garden);
+        var sibling = linkedCultivation(token, garden);
+        long gardenReminder = addReminder(user, "garden_id", garden);
+        long siblingReminder = addReminder(user, "crop_id", sibling.crop());
+        long sheetReminder = addReminder(user, "crop_sheet_id", cultivation.sheet());
+        long seedReminder = addReminder(user, "seed_id", cultivation.seed());
+        long seedlingReminder = addReminder(user, "seedling_id", cultivation.seedling());
+        long cropReminder = addReminder(user, "crop_id", cultivation.crop());
+
+        String otherToken = registerAndLogin().path("token").asString();
+        assertStatus(403, "DELETE", "crop-sheets/" + cultivation.sheet(), otherToken);
+        assertStatus(200, "GET", "reminders/" + sheetReminder, token);
+        assertStatus(204, "DELETE", "crop-sheets/" + cultivation.sheet(), token);
+        assertStatus(404, "GET", "crop-sheets/" + cultivation.sheet(), token);
+        assertStatus(404, "GET", "seeds/" + cultivation.seed(), token);
+        assertStatus(404, "GET", "seedlings/" + cultivation.seedling(), token);
+        assertStatus(404, "GET", "crops/" + cultivation.crop(), token);
+        for (long reminder : new long[]{sheetReminder, seedReminder, seedlingReminder, cropReminder}) {
+            assertStatus(404, "GET", "reminders/" + reminder, token);
+        }
+        assertStatus(200, "GET", "gardens/" + garden, token);
+        assertStatus(200, "GET", "crop-sheets/" + sibling.sheet(), token);
+        assertStatus(200, "GET", "crops/" + sibling.crop(), token);
+        assertStatus(200, "GET", "reminders/" + gardenReminder, token);
+        assertStatus(200, "GET", "reminders/" + siblingReminder, token);
+    }
+
+    @Test
+    void deletingAccountRemovesOwnedRecordsAndKeepsOtherAccounts() throws Exception {
+        JsonNode account = registerAndLogin();
+        String token = account.path("token").asString();
+        long user = account.path("user").path("id").asLong();
+        long garden = createRecord(token, "gardens", Map.of("name", "Owned garden"));
+        var cultivation = linkedCultivation(token, garden);
+        long linkedReminder = addReminder(user, "crop_id", cultivation.crop());
+        long accountReminder = addReminder(user, "user_id", user);
+
+        JsonNode otherAccount = registerAndLogin();
+        String otherToken = otherAccount.path("token").asString();
+        long otherUser = otherAccount.path("user").path("id").asLong();
+        long otherGarden = createRecord(otherToken, "gardens", Map.of("name", "Other account's garden"));
+        long otherReminder = addReminder(otherUser, "garden_id", otherGarden);
+        assertStatus(403, "DELETE", "users/" + user, otherToken);
+        assertStatus(200, "GET", "reminders/" + accountReminder, token);
+
+        assertStatus(204, "DELETE", "users/" + user, token);
+        assertStatus(401, "GET", "gardens", token);
+        assertStatus(404, "GET", "users/" + user, otherToken);
+        assertStatus(404, "GET", "gardens/" + garden, otherToken);
+        assertStatus(404, "GET", "crop-sheets/" + cultivation.sheet(), otherToken);
+        assertStatus(404, "GET", "seeds/" + cultivation.seed(), otherToken);
+        assertStatus(404, "GET", "seedlings/" + cultivation.seedling(), otherToken);
+        assertStatus(404, "GET", "crops/" + cultivation.crop(), otherToken);
+        assertStatus(404, "GET", "reminders/" + linkedReminder, otherToken);
+        assertStatus(404, "GET", "reminders/" + accountReminder, otherToken);
+        assertStatus(200, "GET", "gardens/" + otherGarden, otherToken);
+        assertStatus(200, "GET", "reminders/" + otherReminder, otherToken);
+    }
+
+    @Test
+    void sufficientRainDefersGroupedWateringOnceAndChecksAgainTheNextDay() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(true);
+        createRecord(fixture.token(), "crops", Map.of(
+                "cropSheetId", fixture.sheet(), "gardenId", fixture.garden(),
+                "initialQuantity", 2, "transplantDate", today.minusDays(3).toString()));
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72))
+                .thenReturn(List.of(new RainfallDay(today, 5.0)));
+
+        var shown = listReminders(fixture, today, today);
+        assertEquals(1, shown.size());
+        var deferred = wateringFor(shown, fixture.crop());
+        assertEquals("DEFERRED_BY_RAIN", deferred.path("wateringWeather").asString());
+        assertEquals(today.plusDays(1).toString(), deferred.path("scheduledDate").asString());
+        assertEquals(shown, listReminders(fixture, today, today));
+        verify(weatherProvider).fetchRecentAndExpectedRainfall(42.24, -8.72);
+
+        long reminderId = deferred.path("id").asLong();
+        jdbc.update("update reminders set rain_deferred_on = ?, scheduled_date = ? where id = ?",
+                today.minusDays(1), today, reminderId);
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72))
+                .thenReturn(List.of(new RainfallDay(today.minusDays(1), 1.0), new RainfallDay(today, 2.0)));
+        var reconsidered = wateringFor(listReminders(fixture, today, today), fixture.crop());
+        assertEquals(reminderId, reconsidered.path("id").asLong());
+        assertEquals(today.toString(), reconsidered.path("scheduledDate").asString());
+        assertEquals("RAIN_INSUFFICIENT", reconsidered.path("wateringWeather").asString());
+    }
+
+    @Test
+    void completingGroupedWateringReschedulesTheWholeCultivationInItsGarden() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(false);
+        long sibling = createRecord(fixture.token(), "crops", Map.of(
+                "cropSheetId", fixture.sheet(), "gardenId", fixture.garden(),
+                "initialQuantity", 1, "transplantDate", today.minusDays(4).toString()));
+        long otherGarden = createRecord(fixture.token(), "gardens", Map.of("name", "Other garden"));
+        long otherCrop = createRecord(fixture.token(), "crops", Map.of(
+                "cropSheetId", fixture.sheet(), "gardenId", otherGarden,
+                "initialQuantity", 1, "transplantDate", today.minusDays(3).toString()));
+        long legacyDuplicate = addReminder(fixture.user(), "crop_id", sibling);
+        jdbc.update("update reminders set crop_sheet_id = ?, garden_id = ? where id = ?",
+                fixture.sheet(), fixture.garden(), legacyDuplicate);
+
+        var due = listReminders(fixture, today, today);
+        assertEquals(2, due.size());
+        long groupReminder = wateringFor(due, fixture.crop()).path("id").asLong();
+        long otherReminder = wateringFor(due, otherCrop).path("id").asLong();
+        assertStatus(200, "POST", "reminders/" + groupReminder + "/complete", fixture.token());
+        assertEquals(otherReminder, wateringFor(listReminders(fixture, today, today), otherCrop).path("id").asLong());
+
+        LocalDate nextDate = today.plusDays(3);
+        var upcoming = listReminders(fixture, today.plusDays(1), nextDate);
+        assertEquals(1, upcoming.size());
+        long nextId = wateringFor(upcoming, fixture.crop()).path("id").asLong();
+        assertStatus(400, "POST", "reminders/" + nextId + "/complete", fixture.token());
+        assertEquals("PENDING", wateringFor(listReminders(fixture, nextDate, nextDate), fixture.crop()).path("estado").asString());
+        assertStatus(204, "DELETE", "crops/" + fixture.crop(), fixture.token());
+        var remaining = wateringFor(listReminders(fixture, nextDate, nextDate), sibling);
+        assertEquals(nextId, remaining.path("id").asLong());
+        assertStatus(200, "GET", "reminders/" + groupReminder, fixture.token());
+    }
+
+    @Test
+    void insufficientRainLeavesWateringPendingAtItsOriginalDate() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(true);
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72))
+                .thenReturn(List.of(new RainfallDay(today.minusDays(1), 0.0), new RainfallDay(today, 4.9)));
+
+        var reminder = wateringFor(listReminders(fixture, today, today), fixture.crop());
+        assertEquals("PENDING", reminder.path("estado").asString());
+        assertEquals("RAIN_INSUFFICIENT", reminder.path("wateringWeather").asString());
+        assertEquals(today.toString(), reminder.path("scheduledDate").asString());
+    }
+
+    @Test
+    void absentRainfallUnavailableProviderAndMissingCoordinatesKeepWateringPending() throws Exception {
+        LocalDate today = reminderToday();
+        var withoutLocation = dueWatering(false);
+        assertUnverifiedWatering(withoutLocation, today);
+        verifyNoInteractions(weatherProvider);
+
+        var withLocation = dueWatering(true);
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72))
+                .thenReturn(List.of(new RainfallDay(today, null)))
+                .thenThrow(new WeatherProviderException("Weather unavailable"));
+        assertUnverifiedWatering(withLocation, today);
+        assertUnverifiedWatering(withLocation, today);
+    }
+
+    @Test
+    void manualWateringOverridesRecentRainAndRestartsTheFrequencyOnlyOnce() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(true);
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72))
+                .thenReturn(List.of(new RainfallDay(today.minusDays(1), 8.0), new RainfallDay(today, 0.0)));
+        var deferred = wateringFor(listReminders(fixture, today, today), fixture.crop());
+        assertEquals("DEFERRED_BY_RAIN", deferred.path("wateringWeather").asString());
+        String completePath = "/api/reminders/" + deferred.path("id").asLong() + "/complete";
+        String otherToken = registerAndLogin().path("token").asString();
+        assertEquals(403, request("POST", completePath, otherToken, null).statusCode());
+
+        var completed = request("POST", completePath, fixture.token(), null);
+        assertEquals(200, completed.statusCode(), completed::body);
+        assertEquals("COMPLETED", body(completed).path("estado").asString());
+        var repeated = request("POST", completePath, fixture.token(), null);
+        assertEquals(200, repeated.statusCode(), repeated::body);
+        assertEquals(body(completed), body(repeated));
+
+        var upcoming = listReminders(fixture, today.plusDays(2), today.plusDays(7));
+        assertEquals(1, upcoming.size());
+        var next = wateringFor(upcoming, fixture.crop());
+        assertEquals("PENDING", next.path("estado").asString());
+        assertEquals(today.plusDays(3).toString(), next.path("scheduledDate").asString());
+        verify(weatherProvider).fetchRecentAndExpectedRainfall(42.24, -8.72);
+    }
+
+    @Test
+    void manualCompletionWinsWhileTheRainForecastIsInFlight() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(true);
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72)).thenReturn(List.of());
+        long id = wateringFor(listReminders(fixture, today, today), fixture.crop()).path("id").asLong();
+        var readingWeather = new CountDownLatch(1);
+        var releaseForecast = new CountDownLatch(1);
+        when(weatherProvider.fetchRecentAndExpectedRainfall(42.24, -8.72)).thenAnswer(invocation -> {
+            readingWeather.countDown();
+            assertTrue(releaseForecast.await(8, TimeUnit.SECONDS));
+            return List.of(new RainfallDay(today, 8.0));
+        });
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var listing = executor.submit(() -> listReminders(fixture, today, today));
+            try {
+                assertTrue(readingWeather.await(8, TimeUnit.SECONDS));
+                assertStatus(200, "POST", "reminders/" + id + "/complete", fixture.token());
+            } finally {
+                releaseForecast.countDown();
+            }
+            var result = wateringFor(listing.get(8, TimeUnit.SECONDS), fixture.crop());
+            assertEquals("COMPLETED", result.path("estado").asString());
+            assertEquals(today.toString(), result.path("scheduledDate").asString());
+            assertEquals(1, listReminders(fixture, today.plusDays(1), today.plusDays(7)).size());
+        }
+    }
+
+    @Test
+    void completedHistoryIsPrivatePaginatedAndSortedByActualCompletion() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(false);
+        String history = "users/" + fixture.user() + "/reminders/completed";
+        long watering = wateringFor(listReminders(fixture, today, today), fixture.crop()).path("id").asLong();
+        long oldest = 0;
+        LocalDateTime historyStart = today.minusDays(1).atStartOfDay();
+        for (int entry = 0; entry < 20; entry++) {
+            long id = addReminder(fixture.user(), "crop_id", fixture.crop());
+            if (entry == 0) oldest = id;
+            jdbc.update("update reminders set status = 'COMPLETED', completed_at = ? where id = ?",
+                    historyStart.plusMinutes(entry), id);
+        }
+        long pending = addReminder(fixture.user(), "user_id", fixture.user());
+        JsonNode otherAccount = registerAndLogin();
+        String otherToken = otherAccount.path("token").asString();
+        long otherUser = otherAccount.path("user").path("id").asLong();
+        long otherReminder = addReminder(otherUser, "user_id", otherUser);
+        jdbc.update("update reminders set status = 'COMPLETED', completed_at = ? where id = ?",
+                historyStart, otherReminder);
+        assertStatus(200, "POST", "reminders/" + watering + "/complete", fixture.token());
+
+        assertStatus(401, "GET", history, null);
+        assertStatus(403, "GET", history, otherToken);
+        assertStatus(400, "GET", history + "?page=-1", fixture.token());
+
+        var first = body(request("GET", "/api/" + history, fixture.token(), null));
+        assertEquals(20, first.path("items").size());
+        assertTrue(first.path("hasMore").asBoolean());
+        assertEquals(watering, first.path("items").get(0).path("id").asLong());
+        assertTrue(first.path("items").get(0).path("completedAt").asString().startsWith(today.toString()));
+        for (JsonNode entry : first.path("items")) {
+            assertEquals("COMPLETED", entry.path("estado").asString());
+            assertNotEquals(pending, entry.path("id").asLong());
+            assertNotEquals(otherReminder, entry.path("id").asLong());
+        }
+        var second = body(request("GET", "/api/" + history + "?page=1", fixture.token(), null));
+        assertFalse(second.path("hasMore").asBoolean());
+        assertEquals(1, second.path("items").size());
+        assertEquals(oldest, second.path("items").get(0).path("id").asLong());
+    }
+
+    @Test
+    void editingTheSheetUpdatesWateringAndRejectsExcessiveReminderRanges() throws Exception {
+        LocalDate today = reminderToday();
+        var fixture = dueWatering(false);
+        long originalId = wateringFor(listReminders(fixture, today, today), fixture.crop()).path("id").asLong();
+        var edited = request("PUT", "/api/crop-sheets/" + fixture.sheet(), fixture.token(),
+                Map.of("name", "Watering fixture", "wateringFrequencyDays", 6));
+        assertEquals(200, edited.statusCode(), edited::body);
+        assertEquals(0, listReminders(fixture, today, today).size());
+        var next = wateringFor(listReminders(fixture, today, today.plusDays(7)), fixture.crop());
+        assertEquals(originalId, next.path("id").asLong());
+        assertEquals(today.plusDays(3).toString(), next.path("scheduledDate").asString());
+        assertStatus(400, "GET", "users/" + fixture.user() + "/reminders?from=" + today
+                + "&to=" + today.plusDays(366), fixture.token());
+    }
+
+    @Test
+    void completedSeasonDoesNotRecreateItsWarningButKeepsTheNextSeason() throws Exception {
+        LocalDate start = reminderToday().withDayOfMonth(1);
+        JsonNode account = registerAndLogin();
+        String token = account.path("token").asString();
+        var sheet = createRecord(token, "crop-sheets", Map.of("name", "Season fixture",
+                "sowingStartMonth", start.getMonth().name(), "sowingEndMonth", start.getMonth().name()));
+        var fixture = new WateringFixture(token, account.path("user").path("id").asLong(), 0, sheet, 0);
+        createRecord(token, "seeds", Map.of("cropSheetId", sheet, "quantity", 3));
+        var reminders = listReminders(fixture, start, start.plusDays(25));
+        assertEquals(2, reminders.size());
+        long opening = reminders.get(0).path("id").asLong();
+        assertStatus(200, "POST", "reminders/" + opening + "/complete", token);
+        var reloaded = listReminders(fixture, start, start.plusDays(25));
+        assertEquals(1, reloaded.size());
+        assertEquals("COMPLETED", reloaded.get(0).path("estado").asString());
+        assertEquals(2, listReminders(fixture, start.plusYears(1), start.plusYears(1).plusDays(25)).size());
+    }
+
+    private record WateringFixture(String token, long user, long garden, long sheet, long crop) {
+    }
+
+    private WateringFixture dueWatering(boolean coordinates) throws Exception {
+        JsonNode account = registerAndLogin();
+        String token = account.path("token").asString();
+        var location = coordinates
+                ? Map.<String, Object>of("name", "Watering garden", "latitude", 42.24, "longitude", -8.72)
+                : Map.<String, Object>of("name", "Watering garden");
+        long garden = createRecord(token, "gardens", location);
+        long sheet = createRecord(token, "crop-sheets", Map.of("name", "Watering fixture", "wateringFrequencyDays", 3));
+        long crop = createRecord(token, "crops", Map.of("cropSheetId", sheet, "gardenId", garden,
+                "initialQuantity", 2, "transplantDate", reminderToday().minusDays(3).toString()));
+        return new WateringFixture(token, account.path("user").path("id").asLong(), garden, sheet, crop);
+    }
+
+    private LocalDate reminderToday() {
+        return LocalDate.now(ZoneId.of("Europe/Madrid"));
+    }
+
+    private JsonNode listReminders(WateringFixture fixture, LocalDate from, LocalDate to) throws Exception {
+        var response = request("GET", "/api/users/" + fixture.user() + "/reminders?from=" + from + "&to=" + to,
+                fixture.token(), null);
+        assertEquals(200, response.statusCode(), response::body);
+        return body(response);
+    }
+
+    private JsonNode wateringFor(JsonNode reminders, long crop) {
+        for (JsonNode reminder : reminders) {
+            if (reminder.path("cropId").asLong() == crop && reminder.path("tipo").asString().equals("WATERING")) {
+                return reminder;
+            }
+        }
+        return fail("Missing watering reminder for crop " + crop);
+    }
+
+    private void assertUnverifiedWatering(WateringFixture fixture, LocalDate today) throws Exception {
+        var reminder = wateringFor(listReminders(fixture, today, today), fixture.crop());
+        assertEquals("PENDING", reminder.path("estado").asString());
+        assertEquals("UNVERIFIED", reminder.path("wateringWeather").asString());
+        assertEquals(today.toString(), reminder.path("scheduledDate").asString());
+    }
+
+    private record LinkedCultivation(long sheet, long seed, long seedling, long crop) {
+    }
+
+    private LinkedCultivation linkedCultivation(String token, long garden) throws Exception {
+        long sheet = createRecord(token, "crop-sheets", Map.of("name", "Sheet " + UUID.randomUUID()));
+        long seed = createRecord(token, "seeds", Map.of("cropSheetId", sheet, "quantity", 5));
+        long seedling = createRecord(token, "seedlings", Map.of("cropSheetId", sheet, "sownQuantity", 3));
+        long crop = createRecord(token, "crops", Map.of(
+                "cropSheetId", sheet, "gardenId", garden, "initialQuantity", 2));
+        return new LinkedCultivation(sheet, seed, seedling, crop);
+    }
+
+    private long createRecord(String token, String path, Map<String, Object> payload) throws Exception {
+        var response = request("POST", "/api/" + path, token, payload);
+        assertEquals(201, response.statusCode(), response::body);
+        return body(response).path("id").asLong();
+    }
+
+    private long addReminder(long user, String link, long target) {
+        String title = "Deletion fixture " + UUID.randomUUID();
+        // Historical reminders may have only a child reference or belong only to their owner.
+        jdbc.update("""
+                insert into reminders (user_id, garden_id, crop_sheet_id, seed_id, seedling_id, crop_id,
+                                       type, status, scheduled_date, title)
+                values (?, ?, ?, ?, ?, ?, 'WATERING', 'PENDING', ?, ?)
+                """, user, link.equals("garden_id") ? target : null, link.equals("crop_sheet_id") ? target : null,
+                link.equals("seed_id") ? target : null, link.equals("seedling_id") ? target : null,
+                link.equals("crop_id") ? target : null, LocalDate.now(), title);
+        return jdbc.queryForObject("select id from reminders where title = ?", Long.class, title);
+    }
+
+    private void assertStatus(int status, String method, String path, String token) throws Exception {
+        var response = request(method, "/api/" + path, token, null);
+        assertEquals(status, response.statusCode(), response::body);
     }
 
     @Test

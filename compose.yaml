@@ -24,6 +24,7 @@ services:
       SPRING_DATASOURCE_USERNAME: huerto_user
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
       PLANTPLAN_JWT_SECRET: ${PLANTPLAN_JWT_SECRET:?Set PLANTPLAN_JWT_SECRET in .env}
+      SERVER_ADDRESS: 0.0.0.0
     depends_on:
       db:
         condition: service_healthy

@@ -11,6 +11,7 @@ import com.olalla.plantplan.exception.ForbiddenException;
 import com.olalla.plantplan.exception.ResourceNotFoundException;
 import com.olalla.plantplan.repository.CatalogCropRepository;
 import com.olalla.plantplan.repository.CropSheetRepository;
+import com.olalla.plantplan.repository.ReminderRepository;
 import com.olalla.plantplan.repository.UserRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -37,15 +38,21 @@ public class CropSheetService {
     private final CropSheetRepository cropSheetRepository;
     private final UserRepository userRepository;
     private final CatalogCropRepository catalogCropRepository;
+    private final ReminderRepository reminderRepository;
+    private final ReminderService reminderService;
 
     public CropSheetService(
             CropSheetRepository cropSheetRepository,
             UserRepository userRepository,
-            CatalogCropRepository catalogCropRepository
+            CatalogCropRepository catalogCropRepository,
+            ReminderRepository reminderRepository,
+            ReminderService reminderService
     ) {
         this.cropSheetRepository = cropSheetRepository;
         this.userRepository = userRepository;
         this.catalogCropRepository = catalogCropRepository;
+        this.reminderRepository = reminderRepository;
+        this.reminderService = reminderService;
     }
 
     @Transactional(readOnly = true)
@@ -90,6 +97,7 @@ public class CropSheetService {
                 request.sowingEndMonth(), request.transplantStartMonth(), request.transplantEndMonth(),
                 request.harvestStartMonth(), request.harvestEndMonth(), request.wateringFrequencyDays(),
                 request.sunExposure(), request.notes(), ficha.getUser());
+        reminderService.refreshForCropSheet(cropSheetId);
 
         return toResponse(ficha);
     }
@@ -98,6 +106,7 @@ public class CropSheetService {
     public void delete(Long userId, Long cropSheetId) {
         lockUser(userId);
         CropSheet ficha = findOwnedEntity(userId, cropSheetId);
+        reminderRepository.deleteForCropSheet(cropSheetId);
         cropSheetRepository.delete(ficha);
     }
 

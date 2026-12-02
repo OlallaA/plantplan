@@ -5,6 +5,7 @@ import com.olalla.plantplan.dto.UserUpdateRequest;
 import com.olalla.plantplan.entity.User;
 import com.olalla.plantplan.exception.ForbiddenException;
 import com.olalla.plantplan.exception.ResourceNotFoundException;
+import com.olalla.plantplan.repository.ReminderRepository;
 import com.olalla.plantplan.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,13 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ReminderRepository reminderRepository;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+                       ReminderRepository reminderRepository) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.reminderRepository = reminderRepository;
     }
 
     @Transactional(readOnly = true)
@@ -52,7 +56,11 @@ public class UserService {
 
     @Transactional
     public void delete(Long userId, Long id) {
-        User user = findOwnedEntity(userId, id);
+        User user = userId.equals(id)
+                ? userRepository.findLockedById(id)
+                        .orElseThrow(() -> new ResourceNotFoundException("No existe un usuario con id " + id))
+                : findOwnedEntity(userId, id);
+        reminderRepository.deleteForAccount(id);
         userRepository.delete(user);
     }
 
