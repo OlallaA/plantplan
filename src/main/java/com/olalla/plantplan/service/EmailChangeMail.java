@@ -37,6 +37,8 @@ public class EmailChangeMail {
 
     public void sendConfirmation(String previousEmail, String newEmail, String token, String language) {
         if (senderAddress.isBlank() || publicUrl.isBlank()) {
+            LOGGER.warn("Email change is missing configuration: sender configured={}, public URL configured={}",
+                    !senderAddress.isBlank(), !publicUrl.isBlank());
             throw unavailable();
         }
         String confirmationUrl = confirmationUrl(token);
@@ -48,6 +50,9 @@ public class EmailChangeMail {
                             : "Abre esta ligazón e confirma o cambio de correo. A ligazón caduca en 30 minutos. Se non solicitaches o cambio, ignora esta mensaxe.")
                             + "\n\n" + confirmationUrl);
         } catch (MailException failure) {
+            if ("smtp".equals(provider)) {
+                LOGGER.warn("Email change confirmation failed using SMTP ({})", failure.getClass().getSimpleName());
+            }
             throw unavailable();
         }
 
@@ -67,10 +72,12 @@ public class EmailChangeMail {
             boolean local = "localhost".equals(origin.getHost()) || "127.0.0.1".equals(origin.getHost());
             if (origin.getHost() == null || origin.getUserInfo() != null || origin.getRawQuery() != null || origin.getRawFragment() != null
                     || !("https".equals(origin.getScheme()) || (local && "http".equals(origin.getScheme())))) {
+                LOGGER.warn("Email change requires a valid public URL");
                 throw unavailable();
             }
             return origin.toString().replaceFirst("/+$", "") + "/confirmar-correo#" + token;
         } catch (IllegalArgumentException failure) {
+            LOGGER.warn("Email change requires a valid public URL");
             throw unavailable();
         }
     }
@@ -79,13 +86,17 @@ public class EmailChangeMail {
         switch (provider) {
             case "resend" -> resend.send(senderAddress, recipient, subject, text);
             case "smtp" -> sendViaSmtp(recipient, subject, text);
-            default -> throw new MailSendException("Unknown email provider");
+            default -> {
+                LOGGER.warn("Email change has an unsupported mail provider");
+                throw new MailSendException("Unknown email provider");
+            }
         }
     }
 
     private void sendViaSmtp(String recipient, String subject, String text) {
         JavaMailSender sender = senderProvider.getIfAvailable();
         if (sender == null) {
+            LOGGER.warn("Email change is set to use SMTP but no SMTP sender is configured");
             throw new MailSendException("SMTP is not configured");
         }
         SimpleMailMessage message = new SimpleMailMessage();
