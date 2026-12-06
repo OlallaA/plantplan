@@ -107,7 +107,7 @@ export default function App() {
 
   return <>
     <a className="skip-link" href="#contenido">{t('page.skipToContent')}</a>
-    <Header user={session?.user} onSignOut={disconnect} showCatalogLink={Boolean(session) || !showHome} />
+    <Header user={session?.user} onSignOut={disconnect} />
     <main id="contenido" className="page-width" tabIndex={-1}>
       {unknownPage ? <section className="cultivation-card bank-panel bank-page not-found-card" aria-labelledby="not-found-heading">
         <h1 id="not-found-heading">{t('page.notFound')}</h1>
