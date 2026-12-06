@@ -171,41 +171,6 @@ docker compose -p plantplan-restore --env-file /path/to/private/restore.env up -
 Sign in to the restored instance and verify a known garden, crop and stock
 quantity. Keep the backup private because it contains account and garden data.
 
-## Deploy an academic demo on Railway
-
-Use a single Railway project and environment with services named `MySQL`,
-`Backend`, and `Frontend`. Give only `Frontend` a public HTTPS domain.
-
-1. Add MySQL with a persistent volume. Use a database account with access to
-   PlantPlan's database. Keep MySQL on the private network.
-2. Connect `Backend` to the repository root. Railway can use the root `Dockerfile`.
-   Set `PORT=8080`, add a fresh `PLANTPLAN_JWT_SECRET` and configure the database
-   variables below using the MySQL service's private connection details. Set the
-   deploy health check to `/api/health`.
-3. Connect `Frontend` to the repository root. Set `RAILWAY_DOCKERFILE_PATH` to
-   `docker/frontend.Dockerfile`, set `PORT=8080` and point
-   `PLANTPLAN_BACKEND_ORIGIN` at the private backend. Set the deploy health check
-   to `/api/health` and the public domain's target port to the frontend port.
-   Nginx serves the app and forwards `/api` on the same origin. Give the backend
-   origin no trailing slash or path.
-
-| Service | Variable | Setting |
-| --- | --- | --- |
-| Backend | `SPRING_DATASOURCE_URL` | `jdbc:mysql://${{MySQL.MYSQLHOST}}:${{MySQL.MYSQLPORT}}/${{MySQL.MYSQLDATABASE}}` |
-| Backend | `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Credentials for the application database account. If the template provides this account, reference `${{MySQL.MYSQLUSER}}` and `${{MySQL.MYSQLPASSWORD}}`. |
-| Frontend | `PLANTPLAN_BACKEND_ORIGIN` | `http://${{Backend.RAILWAY_PRIVATE_DOMAIN}}:${{Backend.PORT}}` |
-| Frontend | `PLANTPLAN_CLIENT_IP_SOURCE` | `railway`, so Nginx uses Railway's edge client IP for login limits |
-| Backend | `PLANTPLAN_LOGIN_TRUSTED_PROXY` | `true` when the service is private and receives requests only through PlantPlan's Nginx |
-
-Use test accounts for an academic demo. Configure the backend with the
-Resend variables above to demonstrate delivery to an inbox. Railway allows
-outbound SMTP on Pro and higher plans. After deployment, check the homepage,
-`/api/health`, a direct catalog link, a signed-in forecast and the confirmation
-link received at the new address. Verify that a redeploy keeps previously saved
-inventory. Before changing the schema, make a MySQL volume backup in the
-service's [Backups tab](https://docs.railway.com/volumes/backups). Use a logical
-dump to rehearse restoring into a separate environment.
-
 ## Manual setup for development
 
 Use a **JDK 21** with `JAVA_HOME` configured, **Node.js 22.12 or later** with npm, and **MySQL 8**. An internet connection is needed to download dependencies and get live forecasts. PowerShell 7 is optional for loading demo data.
@@ -297,7 +262,7 @@ For interactive API documentation, set `PLANTPLAN_API_DOCS_ENABLED=true` in
 the backend environment, or in `.env` when using Compose, and recreate the
 backend. Open `/swagger-ui/index.html` on the local app URL. The OpenAPI schema
 is at `/v3/api-docs`. Protected operations use a JWT obtained from login. API
-documentation is disabled by default, including in the Railway setup.
+documentation is disabled by default.
 
 See the [frontend notes in Spanish](frontend/README.md) for more detail on the interface and API routes.
 
