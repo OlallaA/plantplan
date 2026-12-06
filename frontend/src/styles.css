@@ -349,12 +349,30 @@ ul { padding: 0; margin: 0; list-style: none; }
 .catalog-sources { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 13px; }
 .catalog-sources a { display: inline-flex; align-items: center; min-height: 24px; color: #315840; text-decoration: underline; }
 .catalog-result a { margin-top: 8px; }
+.landing-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
+  align-items: center;
+  gap: clamp(32px, 7vw, 100px);
+  max-width: 1030px;
+  margin-inline: auto;
+  padding-block: clamp(50px, 11vh, 118px);
+}
+.landing-intro img { display: block; margin-bottom: 14px; }
+.landing-intro h1 {
+  color: #2c513a;
+  font: 700 clamp(46px, 7vw, 84px)/1.06 var(--font-brand);
+  letter-spacing: -.045em;
+}
+.landing-intro p { max-width: 38ch; margin-top: 20px; font-size: clamp(17px, 2vw, 21px); line-height: 1.55; }
 .bank-panel > .login-card { margin-top: 14px; }
 .bank-page, .login-card { margin-top: 26px; }
 .bank-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); gap: 18px; align-items: start; margin-top: 16px; }
 .bank-panel { padding-bottom: 24px; }
 .bank-panel h1, .bank-panel h2, .login-card h1 { color: #304e38; font: 400 clamp(23px, 2vw, 28px)/1.25 var(--font-sans); }
 .login-card, .not-found-card { max-width: 440px; margin-inline: auto; }
+.landing-page .login-card { width: 100%; margin-top: 0; }
+.landing-page .account-heading h2 { color: #304e38; font: 400 clamp(23px, 2vw, 28px)/1.25 var(--font-sans); }
 .cultivation-card.login-card { padding: 0; }
 .account-heading, .account-body { padding-inline: clamp(17px, 4vw, 25px); }
 .account-heading { padding-block: 17px; background: #e9eddc; border-bottom: 1px solid #d6dec6; }
@@ -498,6 +516,10 @@ a.seed-packet:is(:hover, :focus-visible) { border-color: var(--color-forest); }
   .soil-row svg { width: 44px; }
 }
 @media (max-width: 767px) {
+  .landing-page { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 34px 20px; }
+  .landing-intro { width: 100%; max-width: 440px; margin-inline: auto; }
+  .landing-intro img { width: 50px; height: 50px; margin-bottom: 9px; }
+  .landing-intro p { margin-top: 12px; }
   .bank-grid { grid-template-columns: minmax(0, 1fr); }
   .sheet-fields, .sheet-periods { grid-template-columns: minmax(0, 1fr); }
   .sheet-stock-actions { grid-template-columns: minmax(0, 1fr); }

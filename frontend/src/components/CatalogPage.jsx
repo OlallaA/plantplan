@@ -182,7 +182,7 @@ function CatalogDetail({ crop, session, onLogin, expired, onSignOut }) {
         ? <CatalogGardenEntry key={session.token} crop={crop} name={name} token={session.token} onSignOut={onSignOut} />
         : <CatalogEntry key={destination} destination={destination} crop={crop} name={name}
           token={session.token} onSignOut={onSignOut} />
-        : <LoginForm embedded onLogin={onLogin} expired={expired} prompt="catalog.signIn" />)}
+        : <LoginForm heading="h3" onLogin={onLogin} expired={expired} prompt="catalog.signIn" />)}
     </section>
   </div>
 }

@@ -1,4 +1,7 @@
 {
+  "landing": {
+    "description": "Organiza tu huerta, lleva el control del banco de semillas y del semillero y planifica tus cultivos y riegos."
+  },
   "catalog": {
     "heading": "Qué plantar",
     "garlicName": "Ajo",

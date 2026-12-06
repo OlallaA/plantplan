@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { languages, selectLanguage } from '../i18n.js'
 import AppLink, { catalogHref, homeHref, loginHref, profileHref, usePathname } from './AppLink.jsx'
 
-export default function Header({ user, onSignOut }) {
+export default function Header({ user, onSignOut, showCatalogLink }) {
   const { t, i18n } = useTranslation()
   const pathname = usePathname()
   return <header className="site-header">
@@ -15,10 +15,10 @@ export default function Header({ user, onSignOut }) {
         <span>Plant<span className="brand-light">Plan</span></span>
       </AppLink>
       <div className="header-actions">
-        <nav aria-label={t('header.mainNav')}>
+        {showCatalogLink && <nav aria-label={t('header.mainNav')}>
           <AppLink className="header-catalog-link" href={catalogHref}
             aria-current={pathname === catalogHref ? 'page' : undefined}>{t('catalog.heading')}</AppLink>
-        </nav>
+        </nav>}
         <select className="language-select" aria-label={t('header.language')} value={i18n.resolvedLanguage}
           onChange={(event) => selectLanguage(event.target.value)}>
           {Object.entries(languages).map(([code, label]) => <option key={code} value={code} lang={code}>{label}</option>)}

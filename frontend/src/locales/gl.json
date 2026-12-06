@@ -1,4 +1,7 @@
 {
+  "landing": {
+    "description": "Organiza a túa horta, leva o control do banco de sementes e do sementeiro e planifica os teus cultivos e regas."
+  },
   "catalog": {
     "heading": "Que plantar",
     "garlicName": "Allo",

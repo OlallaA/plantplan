@@ -5,7 +5,7 @@ import AppLink, { catalogHref, completedRemindersHref, confirmEmailHref, cropShe
 import CatalogPage from './components/CatalogPage.jsx'
 import CompletedRemindersPage from './components/CompletedRemindersPage.jsx'
 import ConfirmEmailPage from './components/ConfirmEmailPage.jsx'
-import Dashboard from './components/Dashboard.jsx'
+import LandingPage from './components/LandingPage.jsx'
 import LoginForm from './components/LoginForm.jsx'
 import PrivacyPage from './components/PrivacyPage.jsx'
 import ProfilePage from './components/ProfilePage.jsx'
@@ -107,7 +107,7 @@ export default function App() {
 
   return <>
     <a className="skip-link" href="#contenido">{t('page.skipToContent')}</a>
-    <Header user={session?.user} onSignOut={disconnect} />
+    <Header user={session?.user} onSignOut={disconnect} showCatalogLink={Boolean(session) || !showHome} />
     <main id="contenido" className="page-width" tabIndex={-1}>
       {unknownPage ? <section className="cultivation-card bank-panel bank-page not-found-card" aria-labelledby="not-found-heading">
         <h1 id="not-found-heading">{t('page.notFound')}</h1>
@@ -124,7 +124,8 @@ export default function App() {
         : showRegistration ? <RegisterForm onLogin={signIn} onRegistered={registered} />
         : (showLogin || showProfile || page || showSheet) ? <LoginForm onLogin={signIn} expired={expired}
           notice={showLogin ? authNotice : null}
-          prompt={showProfile ? 'profile.signIn' : showLogin ? 'auth.dashboardPrompt' : showSheet ? 'auth.sheetPrompt' : `auth.${page}Prompt`} /> : <Dashboard />}
+          prompt={showProfile ? 'profile.signIn' : showLogin ? 'auth.dashboardPrompt' : showSheet ? 'auth.sheetPrompt' : `auth.${page}Prompt`} />
+        : <LandingPage onLogin={signIn} expired={expired} />}
     </main>
     <footer className="site-footer page-width">
       <span className="flex items-center gap-2">

@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { createElement, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 import AppLink, { registerHref } from './AppLink.jsx'
 
-export default function LoginForm({ onLogin, expired, prompt, notice, embedded = false }) {
+export default function LoginForm({ onLogin, expired, prompt, notice, heading = 'h1' }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -28,9 +28,8 @@ export default function LoginForm({ onLogin, expired, prompt, notice, embedded =
 
   return <section className="cultivation-card login-card" aria-labelledby="login-heading">
     <header className="account-heading">
-      {embedded ? <h3 id="login-heading">{t('auth.signIn')}</h3>
-        : <h1 id="login-heading">{t('auth.signIn')}</h1>}
-      <p>{t(expired ? 'auth.expired' : prompt)}</p>
+      {createElement(heading, { id: 'login-heading' }, t('auth.signIn'))}
+      {(expired || prompt) && <p>{t(expired ? 'auth.expired' : prompt)}</p>}
     </header>
     <div className="account-body">
       {notice && <p className="account-notice" role="status">{t(notice)}</p>}
