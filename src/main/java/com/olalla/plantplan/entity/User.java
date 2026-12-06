@@ -4,6 +4,7 @@ package com.olalla.plantplan.entity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.Embedded;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -31,6 +32,11 @@ public class User {
 
     @Column(nullable = false)
     private String password;
+
+    private Long credentialVersion;
+
+    @Embedded
+    private PendingEmailChange pendingEmailChange;
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)
@@ -78,6 +84,22 @@ public class User {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public long getCredentialVersion() {
+        return credentialVersion == null ? 0 : credentialVersion;
+    }
+
+    public void invalidateSessions() {
+        credentialVersion = getCredentialVersion() + 1;
+    }
+
+    public PendingEmailChange getPendingEmailChange() {
+        return pendingEmailChange;
+    }
+
+    public void setPendingEmailChange(PendingEmailChange pendingEmailChange) {
+        this.pendingEmailChange = pendingEmailChange;
     }
 
     public Role getRole() {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { apiRequest } from '../lib/api.js'
 import RemindersSection from './RemindersSection.jsx'
 
@@ -19,7 +19,20 @@ export default function LiveReminders({ token, userId, onSignOut }) {
   const [attempt, setAttempt] = useState(0)
   const [completing, setCompleting] = useState(null)
   const [notice, setNotice] = useState(null)
-  const [completeError, setCompleteError] = useState(false)
+  const [completeError, setCompleteError] = useState(null)
+  const confirmed = notice?.id === completing ? completing : null
+
+  const finishCompletion = useCallback((id) => {
+    setReminders((previous) => previous.filter((item) => item.id !== id))
+    setCompleting(null)
+    setAttempt((previous) => previous + 1)
+  }, [])
+
+  useEffect(() => {
+    if (confirmed === null) return
+    const timer = window.setTimeout(() => finishCompletion(confirmed), 650)
+    return () => window.clearTimeout(timer)
+  }, [confirmed, finishCompletion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -58,16 +71,18 @@ export default function LiveReminders({ token, userId, onSignOut }) {
     if (completing != null) return
     setCompleting(reminder.id)
     setNotice(null)
-    setCompleteError(false)
+    setCompleteError(null)
     try {
       await apiRequest('/reminders/' + reminder.id + '/complete', { token, method: 'POST' })
-      setReminders((previous) => previous.filter((item) => item.id !== reminder.id))
-      setNotice(reminder.tipo === 'WATERING' ? 'reminders.wateringRecorded' : 'reminders.completed')
-      setAttempt((previous) => previous + 1)
+      setNotice({
+        id: reminder.id,
+        crop: reminder.cropSheetName,
+        message: reminder.tipo === 'WATERING' ? 'reminders.wateringRecorded' : 'reminders.completed',
+      })
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) finishCompletion(reminder.id)
     } catch (failure) {
       if (failure.status === 401) onSignOut(true, token)
-      else setCompleteError(true)
-    } finally {
+      else setCompleteError(reminder.id)
       setCompleting(null)
     }
   }

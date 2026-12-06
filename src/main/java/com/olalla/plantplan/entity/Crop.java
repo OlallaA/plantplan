@@ -51,6 +51,9 @@ public class Crop {
     }
 
     public void setInitialQuantity(Integer initialQuantity) {
+        if (initialQuantity < Objects.requireNonNullElse(lostQuantity, 0)) {
+            throw new IllegalArgumentException("La cantidad inicial no puede ser menor que las bajas registradas");
+        }
         this.initialQuantity = initialQuantity;
     }
 

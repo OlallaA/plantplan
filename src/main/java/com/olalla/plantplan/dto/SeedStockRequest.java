@@ -11,6 +11,7 @@ public record SeedStockRequest(
         @Size(max = 100) String variety,
         @Size(max = 40) String catalogId,
         @Pattern(regexp = "gl|es") String catalogLanguage,
+        @Positive Long cropSheetId,
         @NotNull @Positive Integer quantity,
         String notes
 ) {

@@ -15,7 +15,7 @@ public record RegisterRequest(
         String email,
 
         @NotBlank(message = "La contrasena es obligatoria")
-        @Size(min = 6, max = 100, message = "La contrasena debe tener entre 6 y 100 caracteres")
+        @Size(max = 72, message = "La contrasena no puede superar 72 caracteres")
         String password
 ) {
 }

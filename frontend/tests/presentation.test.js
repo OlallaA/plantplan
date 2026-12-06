@@ -30,10 +30,13 @@ test('each crop gets up to twelve drawings regardless of the other crops', () =>
   assert.equal(totalPlants(result), 43)
 })
 
-test('seedbed lots change from seeds to sprouts at the start of their second week', () => {
+test('dated seedbed lots change from seed to sprout at the start of their second week', () => {
   const today = new Date(2026, 10, 12, 23, 45)
-  assert.equal(seedbedStage('2026-11-12', today), 'germinating')
-  assert.equal(seedbedStage('2026-11-06', today), 'germinating')
-  assert.equal(seedbedStage('2026-11-05', today), 'grown')
-  assert.equal(seedbedStage(null, today), 'grown')
+  assert.equal(seedbedStage({ sowingDate: '2026-11-12' }, today), 'seed')
+  assert.equal(seedbedStage({ sowingDate: '2026-11-06' }, today), 'seed')
+  assert.equal(seedbedStage({ sowingDate: '2026-11-05' }, today), 'sprout')
+  assert.equal(seedbedStage({ sowingDate: '2026-11-13' }, today), null)
+  assert.equal(seedbedStage({ sowingDate: 'invalid' }, today), null)
+  assert.equal(seedbedStage({ sowingDate: null }, today), 'plantlet')
+  assert.equal(seedbedStage({ sowingDate: '2026-11-12', transplantedQuantity: 2 }, today), 'plantlet')
 })

@@ -25,6 +25,7 @@ public class Seedling {
     private Integer sownQuantity;
 
     private LocalDate sowingDate;
+    private LocalDate registrationDate;
     private Integer transplantedQuantity;
     private Integer lostQuantity;
     private LocalDate transplantDate;
@@ -58,12 +59,29 @@ public class Seedling {
         this.sowingDate = sowingDate;
     }
 
+    public LocalDate getRegistrationDate() {
+        return registrationDate;
+    }
+
+    public void setRegistrationDate(LocalDate registrationDate) {
+        this.registrationDate = registrationDate;
+    }
+
     public Integer getTransplantedQuantity() {
         return transplantedQuantity;
     }
 
     public void setTransplantedQuantity(Integer transplantedQuantity) {
         this.transplantedQuantity = transplantedQuantity;
+    }
+
+    public void setQuantities(int sownQuantity, Integer transplantedQuantity) {
+        if ((long) Objects.requireNonNullElse(transplantedQuantity, 0)
+                + Objects.requireNonNullElse(lostQuantity, 0) > sownQuantity) {
+            throw new IllegalArgumentException("La cantidad sembrada debe cubrir los trasplantes y las bajas");
+        }
+        setSownQuantity(sownQuantity);
+        setTransplantedQuantity(transplantedQuantity);
     }
 
     public int getRemainingQuantity() {

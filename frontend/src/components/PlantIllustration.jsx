@@ -22,14 +22,24 @@ export default function PlantIllustration({ catalogIconId, species = 'basil', cl
   )
 }
 
-export function SproutMark({ className = '' }) {
+export function SproutMark({ className = '', young = false }) {
   return <svg className={className} viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
-    <path d="M24 40V20m0 10C10 32 7 19 9 13c11-1 18 5 15 17Zm0-9C22 10 30 6 39 7c1 10-5 16-15 14Z" fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+    <path d={young
+      ? 'M24 41V24m0 6C14 31 9 25 10 19c8-1 14 3 14 11Zm0-6c0-7 6-12 14-11 0 7-6 12-14 11Z'
+      : 'M24 40V20m0 10C10 32 7 19 9 13c11-1 18 5 15 17Zm0-9C22 10 30 6 39 7c1 10-5 16-15 14Z'}
+      fill="currentColor" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
   </svg>
 }
 
 export function TaskIcon({ type, className = '' }) {
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    {type === 'watering' ? <><path d="M12 3S5 11 5 15a7 7 0 0 0 14 0c0-4-7-12-7-12Z" /><path d="M9 15c0 2 1 3 3 3" /></> : type === 'transplant' ? <><path d="m6 14 2 7h8l2-7H6Zm6 0V5m0 5c-6 1-7-5-6-7 5 0 7 3 6 7Zm0-3c0-5 4-6 7-5 0 4-2 6-7 5Z" /></> : <><path d="M5 18c0-8 5-12 14-12 0 9-4 13-12 13m-3 2 11-11" /></>}
+    {taskArtwork[type] ?? taskArtwork.sowing}
   </svg>
+}
+
+const taskArtwork = {
+  watering: <><path d="M12 3S5 11 5 15a7 7 0 0 0 14 0c0-4-7-12-7-12Z" /><path d="M9 15c0 2 1 3 3 3" /></>,
+  transplant: <path d="m6 14 2 7h8l2-7H6Zm6 0V5m0 5c-6 1-7-5-6-7 5 0 7 3 6 7Zm0-3c0-5 4-6 7-5 0 4-2 6-7 5Z" />,
+  sowing: <path d="M5 18c0-8 5-12 14-12 0 9-4 13-12 13m-3 2 11-11" />,
+  harvest: <path d="M4 12h16l-2.5 8h-11L4 12Zm4 0 4-6 4 6M10 15v2m4-2v2" />,
 }

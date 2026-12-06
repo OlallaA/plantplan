@@ -6,6 +6,7 @@ public record SeedlingResponse(
         Long id,
         Integer sownQuantity,
         LocalDate sowingDate,
+        LocalDate registrationDate,
         Integer transplantedQuantity,
         LocalDate transplantDate,
         String notes,

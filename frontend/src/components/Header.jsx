@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { languages, selectLanguage } from '../i18n.js'
-import AppLink, { catalogHref, homeHref, loginHref, usePathname } from './AppLink.jsx'
+import AppLink, { catalogHref, homeHref, loginHref, profileHref, usePathname } from './AppLink.jsx'
 
 export default function Header({ user, onSignOut }) {
   const { t, i18n } = useTranslation()
@@ -31,6 +31,7 @@ export default function Header({ user, onSignOut }) {
 
 export function UserMenu({ user, onSignOut }) {
   const { t } = useTranslation()
+  const pathname = usePathname()
   const menu = useRef(null)
   function closeMenu() {
     menu.current.open = false
@@ -49,7 +50,11 @@ export function UserMenu({ user, onSignOut }) {
     <nav className="user-menu-panel" aria-label={t('header.userAccount')}>
       <p>{user?.name || t('header.yourAccount')}</p>
       <ul>
-        {user ? <li><button type="button" onKeyDown={closeWithEscape} onClick={() => { closeMenu(); onSignOut() }}>{t('header.signOut')}</button></li>
+        {user ? <>
+          <li><AppLink href={profileHref} onClick={closeMenu} onKeyDown={closeWithEscape}
+            aria-current={pathname === profileHref ? 'page' : undefined}>{t('profile.heading')}</AppLink></li>
+          <li><button type="button" onKeyDown={closeWithEscape} onClick={() => { closeMenu(); onSignOut() }}>{t('header.signOut')}</button></li>
+        </>
           : <li><AppLink href={loginHref} onClick={closeMenu} onKeyDown={closeWithEscape}>{t('auth.signIn')}</AppLink></li>}
       </ul>
     </nav>

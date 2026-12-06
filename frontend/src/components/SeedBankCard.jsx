@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
-import PlantIllustration from './PlantIllustration.jsx'
-import AppLink, { cropSheetPath, seedBankHref } from './AppLink.jsx'
+import PlantIllustration, { SproutMark } from './PlantIllustration.jsx'
+import AppLink, { cropSheetPath, seedBankEntryId, seedBankHref } from './AppLink.jsx'
+import EmptyInventory from './EmptyInventory.jsx'
 import { limits } from '../lib/presentation.js'
 
 export default function SeedBankCard({ seeds, status = 'example', onRetry }) {
@@ -22,7 +23,7 @@ export default function SeedBankCard({ seeds, status = 'example', onRetry }) {
     </div>
     <div className="card-actions">
       <AppLink className="bank-button" href={seedBankHref}>{t('actions.seedBank')}</AppLink>
-      <AppLink className="bank-button bank-button-primary" href={`${seedBankHref}#engadir-sementes`}>{t('actions.addSeeds')}</AppLink>
+      <AppLink className="bank-button bank-button-primary" href={`${seedBankHref}#${seedBankEntryId}`}>{t('actions.addSeeds')}</AppLink>
     </div>
   </section>
 }
@@ -34,7 +35,9 @@ export function SeedInventoryMessage({ status, onRetry }) {
     <p role="alert">{t('seeds.loadError')}</p>
     <button type="button" className="bank-button" onClick={onRetry}>{t('actions.retry')}</button>
   </div>
-  return <p className="empty-state">{t('seeds.empty')}</p>
+  return <EmptyInventory illustration={<span className="empty-seed-packet"><SproutMark /></span>}>
+    <p>{t('seeds.emptyGuide')}</p>
+  </EmptyInventory>
 }
 
 export function SeedPacket({ seed, example = false }) {

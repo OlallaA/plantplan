@@ -1,6 +1,6 @@
 package com.olalla.plantplan.security;
 
-import com.olalla.plantplan.entity.User;
+import com.olalla.plantplan.repository.RevokedSessionRepository;
 import com.olalla.plantplan.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,10 +20,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
+    private final RevokedSessionRepository revokedSessions;
 
-    public JwtAuthFilter(JwtService jwtService, UserRepository userRepository) {
+    public JwtAuthFilter(JwtService jwtService, UserRepository userRepository, RevokedSessionRepository revokedSessions) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
+        this.revokedSessions = revokedSessions;
     }
 
     @Override
@@ -37,19 +39,17 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith(BEARER_PREFIX)) {
             String token = header.substring(BEARER_PREFIX.length());
 
-            if (jwtService.isValid(token)) {
-                authenticate(token);
-            }
+            jwtService.readSession(token).ifPresent(this::authenticate);
         }
 
         filterChain.doFilter(request, response);
     }
 
-    private void authenticate(String token) {
-        Long userId = jwtService.extractUserId(token);
-
-        userRepository.findById(userId)
-                .map(this::toPrincipal)
+    private void authenticate(JwtService.SessionClaims session) {
+        userRepository.findById(session.userId())
+                .filter(user -> user.getCredentialVersion() == session.credentialVersion())
+                .filter(user -> !revokedSessions.existsById(session.fingerprint()))
+                .map(user -> new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole(), session))
                 .map(principal -> new UsernamePasswordAuthenticationToken(
                         principal,
                         null,
@@ -60,7 +60,4 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 );
     }
 
-    private AuthenticatedUser toPrincipal(User user) {
-        return new AuthenticatedUser(user.getId(), user.getEmail(), user.getRole());
-    }
 }

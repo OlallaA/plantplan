@@ -2,9 +2,19 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 
+const fieldLabels = {
+  name: 'seeds.cropName',
+  variety: 'seeds.varietyOptional',
+  quantity: 'flow.plantQuantity',
+  gardenId: 'flow.destination',
+  location: 'garden.location',
+  latitude: 'garden.latitude',
+  longitude: 'garden.longitude',
+}
+
 export default function CultivationForm({ token, onSignOut, path, action, conflict, payload, onSaved, children,
-  disabled = false, onBusyChange, method, validate, onCancel }) {
-  const { t } = useTranslation()
+  disabled = false, onBusyChange, method, validate, onCancel, validationLabels = {} }) {
+  const { t, i18n } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
 
@@ -16,7 +26,7 @@ export default function CultivationForm({ token, onSignOut, path, action, confli
     const body = payload(fields)
     const validationError = validate?.(body, fields)
     if (validationError) {
-      setError(validationError)
+      setError({ key: validationError })
       return
     }
     setBusy(true)
@@ -28,7 +38,16 @@ export default function CultivationForm({ token, onSignOut, path, action, confli
       onSaved(result)
     } catch (failure) {
       if (failure.status === 401) onSignOut(true, token)
-      else setError(failure.status === 409 && conflict ? conflict : 'flow.saveError')
+      else {
+        const fields = failure.fields?.filter((name) => form.elements.namedItem(name)
+          && (Object.hasOwn(validationLabels, name) || Object.hasOwn(fieldLabels, name)))
+        if (fields?.length) {
+          setError({ key: 'flow.invalidFields', fields })
+          requestAnimationFrame(() => form.elements.namedItem(fields[0])?.focus())
+        } else {
+          setError({ key: failure.status === 409 && conflict ? conflict : 'flow.saveError' })
+        }
+      }
     } finally {
       setBusy(false)
       onBusyChange?.(false)
@@ -38,7 +57,11 @@ export default function CultivationForm({ token, onSignOut, path, action, confli
   return <form className="bank-form" onSubmit={submit} aria-busy={busy}>
     <fieldset disabled={busy || disabled}>
       {children}
-      {error && <p className="form-error" role="alert">{t(error)}</p>}
+        {error && <p className="form-error" role="alert">{t(error.key, error.fields && {
+          fields: new Intl.ListFormat(i18n.resolvedLanguage).format(
+            error.fields.map((name) => t(validationLabels[name] ?? fieldLabels[name])),
+          ),
+        })}</p>}
       <button type="submit" className="bank-button bank-button-primary">{t(busy ? 'actions.saving' : action)}</button>
       {onCancel && <button type="button" className="bank-button" onClick={onCancel}>{t('actions.cancel')}</button>}
     </fieldset>

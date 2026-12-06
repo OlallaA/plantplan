@@ -17,13 +17,31 @@ export function gardenPlantGroups(crops) {
   })
 }
 
-export function seedbedStage(sowingDate, today = new Date()) {
-  if (!sowingDate) return 'grown'
+export function seedbedStage({ sowingDate, transplantedQuantity }, today = new Date()) {
+  if (!sowingDate || transplantedQuantity > 0) return 'plantlet'
   const todayStart = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())
   const sowingStart = Date.parse(`${sowingDate}T00:00:00Z`)
-  return todayStart - sowingStart < 7 * 86400000 ? 'germinating' : 'grown'
+  if (!Number.isFinite(sowingStart) || sowingStart > todayStart) return null
+  // Keep the existing age-based illustration. It does not determine readiness to transplant.
+  return todayStart - sowingStart < 7 * 86400000 ? 'seed' : 'sprout'
 }
 
 export function totalPlants(groups) {
   return groups.reduce((total, group) => total + group.quantity, 0)
+}
+
+export function groupDatedRecords(records, getScope, getDate) {
+  const groups = new Map()
+  for (const record of records) {
+    const date = getDate(record)
+    const key = date ? `${getScope(record)}/${date}` : record.id
+    const group = groups.get(key) ?? []
+    group.push(record)
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+}
+
+export function seedlingLotDate(lot) {
+  return lot.sowingDate ?? lot.registrationDate
 }

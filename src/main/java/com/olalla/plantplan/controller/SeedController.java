@@ -4,6 +4,7 @@ import com.olalla.plantplan.dto.QuantityAdjustmentRequest;
 import com.olalla.plantplan.dto.SeedCreateRequest;
 import com.olalla.plantplan.dto.SeedResponse;
 import com.olalla.plantplan.dto.SeedStockAdditionRequest;
+import com.olalla.plantplan.dto.SeedStockQuantityRequest;
 import com.olalla.plantplan.dto.SeedStockRequest;
 import com.olalla.plantplan.dto.SeedStockResponse;
 import com.olalla.plantplan.dto.SeedUpdateRequest;
@@ -106,5 +107,14 @@ public class SeedController {
             @PathVariable Long id
     ) {
         seedService.delete(user.id(), id);
+    }
+
+    @PutMapping("/crop-sheets/{cropSheetId}/seeds/quantity")
+    public List<SeedResponse> adjustSheetQuantity(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @PathVariable Long cropSheetId,
+            @Valid @RequestBody SeedStockQuantityRequest request
+    ) {
+        return seedService.adjustSheetQuantity(user.id(), cropSheetId, request);
     }
 }

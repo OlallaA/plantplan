@@ -110,28 +110,71 @@ public class CropSheetService {
         cropSheetRepository.delete(ficha);
     }
 
-    CropSheet findOrCreateByName(Long userId, String name, String variety, String catalogId, String catalogLanguage) {
+    CropSheet findOrCreateByName(Long userId, String name, String variety, String catalogId,
+                               String catalogLanguage, Long selectedSheetId) {
         User user = lockUser(userId);
-        if (catalogId == null) {
-            return findMatchingSheet(userId, null, name, variety)
-                    .orElseGet(() -> cropSheetRepository.save(newSheet(user, name, variety)));
+        if (selectedSheetId != null) {
+            return findOwnedEntity(userId, selectedSheetId);
         }
 
-        CatalogCrop catalog = catalogCropRepository.findById(catalogId)
-                .orElseThrow(() -> new ResourceNotFoundException("No existe ese cultivo en el catálogo"));
+        List<CropSheet> sheets = cropSheetRepository.findByUserId(userId);
+        if (catalogId == null) {
+            List<CropSheet> candidates = sheets.stream()
+                    .filter(sheet -> label(sheet.getName()).equalsIgnoreCase(label(name)))
+                    .sorted(Comparator.comparing(CropSheet::getId))
+                    .toList();
+            Optional<CropSheet> existing = selectForEntry(candidates, variety);
+            if (existing.isPresent()) {
+                return existing.get();
+            }
+        }
+
+        CatalogCrop catalog = catalogId == null ? findCatalogByName(name, catalogLanguage)
+                : catalogCropRepository.findById(catalogId)
+                        .orElseThrow(() -> new ResourceNotFoundException("No existe ese cultivo en el catálogo"));
+        if (catalog == null) {
+            return cropSheetRepository.save(newSheet(user, name, variety));
+        }
+
         boolean useSpanish = "es".equals(catalogLanguage) || (catalogLanguage == null
                 && !catalog.getNameGl().equalsIgnoreCase(label(name)) && catalog.getNameEs().equalsIgnoreCase(label(name)));
         String catalogName = useSpanish ? catalog.getNameEs() : catalog.getNameGl();
-        CropSheet sheet = cropSheetRepository.findByUserId(userId).stream()
-                .filter(candidate -> label(candidate.getVariety()).equalsIgnoreCase(label(variety)))
+        List<CropSheet> candidates = sheets.stream()
                 .filter(candidate -> belongsToCatalogCrop(candidate, catalog))
-                .min(Comparator.comparing((CropSheet candidate) -> candidate.getCatalogCrop() == null)
+                .sorted(Comparator.comparing((CropSheet candidate) -> candidate.getCatalogCrop() == null)
                         .thenComparing(CropSheet::getId))
+                .toList();
+        CropSheet sheet = selectForEntry(candidates, variety)
                 .orElseGet(() -> newSheet(user, catalogName, variety));
         if (sheet.getCatalogCrop() == null) {
             catalog.fillMissingDetails(sheet, useSpanish);
         }
         return cropSheetRepository.save(sheet);
+    }
+
+    private CatalogCrop findCatalogByName(String name, String catalogLanguage) {
+        if (catalogLanguage == null) {
+            return null;
+        }
+        String normalized = iconName(name);
+        return catalogCropRepository.findAll().stream()
+                .filter(crop -> iconName(crop.getNameEs()).equals(normalized)
+                        || iconName(crop.getNameGl()).equals(normalized))
+                .findFirst().orElse(null);
+    }
+
+    private Optional<CropSheet> selectForEntry(List<CropSheet> candidates, String variety) {
+        String enteredVariety = label(variety);
+        Optional<CropSheet> exact = candidates.stream()
+                .filter(sheet -> label(sheet.getVariety()).equalsIgnoreCase(enteredVariety))
+                .findFirst();
+        if (exact.isPresent() || !enteredVariety.isEmpty()) {
+            return exact;
+        }
+        if (candidates.size() > 1) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Indica la variedad del cultivo");
+        }
+        return candidates.stream().findFirst();
     }
 
     private boolean belongsToCatalogCrop(CropSheet sheet, CatalogCrop catalog) {

@@ -10,8 +10,14 @@ export async function apiRequest(path, { token, body, signal, method = body ? 'P
     signal,
   })
   if (!response.ok) {
-    throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status })
+    const error = Object.assign(new Error(`HTTP ${response.status}`), { status: response.status })
+    if (response.status === 400 && response.headers.get('Content-Type')?.includes('application/json')) {
+      const payload = await response.json().catch(() => null)
+      error.fields = Object.keys(payload?.details ?? {})
+    }
+    throw error
   }
+  if (response.status === 204) return
   return response.json()
 }
 

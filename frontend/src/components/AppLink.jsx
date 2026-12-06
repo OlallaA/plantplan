@@ -2,7 +2,12 @@ import { useSyncExternalStore } from 'react'
 
 export const homeHref = import.meta.env.BASE_URL
 export const loginHref = `${homeHref}iniciar-sesion`
+export const registerHref = `${homeHref}crear-conta`
+export const privacyHref = `${homeHref}privacidade`
+export const profileHref = `${homeHref}perfil`
+export const confirmEmailHref = `${homeHref}confirmar-correo`
 export const seedBankHref = `${homeHref}sementes`
+export const seedBankEntryId = 'engadir-sementes'
 export const seedbedHref = `${homeHref}sementeiro`
 export const gardensHref = `${homeHref}hortas`
 export const completedRemindersHref = `${homeHref}recordatorios/completados`

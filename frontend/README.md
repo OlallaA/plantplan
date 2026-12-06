@@ -2,8 +2,8 @@
 
 Panel en React, Vite y Tailwind CSS. El banco, las fichas, el semillero y las tarjetas
 de cultivos se conectan a Spring Boot con la cuenta autenticada. El catálogo es
-público y el tiempo se carga para los huertos con coordenadas. Los recordatorios
-del panel usan datos de ejemplo.
+público y el tiempo se carga para los huertos con coordenadas. Tras iniciar sesión,
+el panel consulta los recordatorios de los próximos 30 días y permite completarlos.
 
 ## Instalar y arrancar
 
@@ -108,7 +108,9 @@ o crean una ficha básica en la misma operación.
 Los sobres de ejemplo conservan su foco y nombre accesible. Los sobres del banco
 real abren la ficha asociada. Los catálogos contienen los textos en ambos idiomas.
 
-El panel resume hasta seis sobres, tres recordatorios y dos huertos. Cada
+El panel resume hasta seis sobres, tres recordatorios y dos huertos. La lista de
+recordatorios se puede ampliar. Si se aplaza un riego por lluvia, la tarjeta
+indica la próxima revisión y permite registrar el riego igualmente. Cada
 cultivo del huerto muestra hasta doce dibujos. Las cantidades completas y
 los excedentes se indican en texto.
 
@@ -132,7 +134,7 @@ Los controladores ofrecen:
 
 | Área | Endpoints comprobados |
 | --- | --- |
-| Autenticación | POST `/api/auth/register`, POST `/api/auth/login` |
+| Autenticación | POST `/api/auth/register`, POST `/api/auth/login`, POST `/api/auth/logout` |
 | Catálogo | GET `/api/catalog` |
 | Huertos | CRUD `/api/gardens`, `/api/gardens/{id}`; GET `/api/users/{userId}/gardens` |
 | Fichas | CRUD `/api/crop-sheets`, `/api/crop-sheets/{id}`; GET `/api/users/{userId}/crop-sheets` |
@@ -141,11 +143,20 @@ Los controladores ofrecen:
 | Cultivos | CRUD `/api/crops`, `/api/crops/{id}`; GET por huerto o ficha bajo `/api/gardens/{gardenId}/crops` y `/api/crop-sheets/{cropSheetId}/crops` |
 | Recordatorios | GET `/api/users/{userId}/reminders?from=...&to=...`, GET `/api/reminders/{id}`, POST `/api/reminders/{id}/complete` |
 | Tiempo | GET `/api/gardens/{gardenId}/weather` |
-| Usuarios | GET `/api/users` (ADMIN); GET/PUT/DELETE `/api/users/{id}` (propio) |
+| Usuarios | GET `/api/users` (ADMIN); GET/PUT/DELETE `/api/users/{id}` (propio); PUT `/api/users/me/password` |
 | Salud | GET `/api/health` |
 
 CRUD significa GET/POST sobre la colección y GET/PUT/DELETE sobre el identificador.
 Login devuelve `token` y `user`; las rutas protegidas reciben Bearer JWT.
+Crear una cuenta está disponible desde la pantalla de inicio de sesión.
+El registro y el cambio de contraseña admiten al menos 15 caracteres y un máximo
+de 72 bytes UTF-8. El inicio de sesión devuelve 429 al superar el límite de intentos.
+Cambiar la contraseña requiere `currentPassword` y `newPassword`, devuelve 204 y
+revoca las sesiones anteriores. Cambiar el correo o eliminar la cuenta requiere
+`currentPassword` en el cuerpo JSON.
+Cerrar sesión llama a `POST /api/auth/logout` con el token actual. La API devuelve
+204 y revoca esa sesión hasta su caducidad. Las demás sesiones de la cuenta
+siguen activas.
 
 Las bandejas del semillero representan lotes de `SeedlingResponse` y usan la
 fecha de siembra como referencia visual. El banco combina `SeedResponse` con

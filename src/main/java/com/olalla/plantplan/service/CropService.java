@@ -80,11 +80,27 @@ public class CropService {
     @Transactional
     public CropEntryResponse registerPlanting(Long userId, CropEntryRequest request) {
         CropSheet sheet = cropSheetService.findOrCreateByName(userId, request.name(), request.variety(),
-                request.catalogId(), request.catalogLanguage());
-        Garden garden = findOwnedGarden(userId, request.gardenId());
-        CropResponse crop = create(sheet, garden, new CropCreateRequest(request.quantity(), LocalDate.now(),
-                null, null, null, sheet.getId(), garden.getId()));
+                request.catalogId(), request.catalogLanguage(), request.cropSheetId());
+        CropResponse crop = addPlanting(userId, sheet, request.gardenId(), CultivationDate.today(), request.quantity());
         return new CropEntryResponse(crop, cropSheetService.toResponse(sheet));
+    }
+
+    CropResponse addPlanting(Long userId, CropSheet sheet, Long gardenId, LocalDate date, int quantity) {
+        Garden garden = findOwnedGarden(userId, gardenId);
+        Crop existing = cropRepository
+                .findFirstByCropSheetIdAndGardenIdAndTransplantDateAndEndDateIsNullOrderById(sheet.getId(), gardenId, date)
+                .orElse(null);
+        if (existing == null) {
+            return create(sheet, garden, new CropCreateRequest(quantity, date, null, null, null, sheet.getId(), gardenId));
+        }
+
+        long total = (long) existing.getInitialQuantity() + quantity;
+        if (total > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("La cantidad total de plantas supera el máximo permitido");
+        }
+        existing.setInitialQuantity((int) total);
+        reminderService.generateWatering(sheet, garden);
+        return toResponse(existing);
     }
 
     private CropResponse create(CropSheet cropSheet, Garden garden, CropCreateRequest request) {

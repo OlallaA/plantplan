@@ -1,0 +1,23 @@
+services:
+  backend:
+    environment:
+      PLANTPLAN_EMAIL_PROVIDER: smtp
+      PLANTPLAN_EMAIL_FROM: no-reply@plantplan.test
+      PLANTPLAN_EMAIL_PUBLIC_URL: http://127.0.0.1:${PLANTPLAN_PORT:-5173}
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+      SPRING_MAIL_USERNAME: ""
+      SPRING_MAIL_PASSWORD: ""
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"
+    depends_on:
+      mailpit:
+        condition: service_started
+
+  mailpit:
+    image: axllent/mailpit@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    environment:
+      MP_MAX_MESSAGES: "100"
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"

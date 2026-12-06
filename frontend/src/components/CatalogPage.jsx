@@ -1,45 +1,22 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiRequest } from '../lib/api.js'
+import useCatalogRequest from '../lib/useCatalogRequest.js'
+import { calendarMonths, monthIndex } from '../lib/calendarMonths.js'
 import AppLink, { catalogHref, cropSheetPath, homeHref } from './AppLink.jsx'
 import CultivationForm, { GardenField, QuantityField } from './CultivationForm.jsx'
 import GardenForm from './GardenForm.jsx'
 import LoginForm from './LoginForm.jsx'
 import CatalogIcon from './CatalogIcon.jsx'
+import CropDetailIllustration from './CropDetailIllustration.jsx'
+import ActionNotice from './ActionNotice.jsx'
+import { TaskIcon } from './PlantIllustration.jsx'
 
-const months = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
-  'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER']
-const stages = ['sowing', 'transplant', 'harvest']
+const calendarStages = ['sowing', 'harvest']
+const detailStages = ['sowing', 'transplant', 'harvest']
 const destinations = {
   bank: { path: '/seeds/stock', action: 'catalog.addToBank' },
   seedbed: { path: '/seedlings/entry', action: 'catalog.addToSeedbed' },
   garden: { path: '/crops/entry', action: 'catalog.addToGarden' },
-}
-
-function useCatalogRequest(path, token, onSignOut) {
-  const [request, setRequest] = useState({ status: 'loading' })
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    apiRequest(path, { token, signal: controller.signal })
-      .then((items) => {
-        if (!controller.signal.aborted) setRequest({ status: 'ready', items })
-      })
-      .catch((error) => {
-        if (controller.signal.aborted) return
-        if (token && error.status === 401) onSignOut(true, token)
-        else setRequest({ status: 'error' })
-      })
-    return () => controller.abort()
-  }, [attempt, onSignOut, path, token])
-
-  function retry() {
-    setRequest({ status: 'loading' })
-    setAttempt((count) => count + 1)
-  }
-
-  return { ...request, retry }
 }
 
 function RequestStatus({ request, errorText = 'catalog.loadError' }) {
@@ -81,10 +58,6 @@ function localName(crop, language) {
   return language === 'es' ? crop.nameEs : crop.nameGl
 }
 
-function monthIndex(value) {
-  return typeof value === 'number' ? value - 1 : months.indexOf(value)
-}
-
 function containsMonth(crop, stage, month) {
   const start = monthIndex(crop[`${stage}Start`])
   const end = monthIndex(crop[`${stage}End`])
@@ -92,16 +65,11 @@ function containsMonth(crop, stage, month) {
   return start <= end ? month >= start && month <= end : month >= start || month <= end
 }
 
-function formatMonth(formatter, month) {
-  return formatter.format(new Date(Date.UTC(2026, month, 1)))
-}
-
 function CatalogList({ crops }) {
   const { t, i18n } = useTranslation()
   const language = i18n.resolvedLanguage
   const [calendar, setCalendar] = useState(false)
   const [month, setMonth] = useState(() => new Date().getMonth())
-  const formatter = new Intl.DateTimeFormat(language, { month: 'long', timeZone: 'UTC' })
   const sorted = crops.toSorted((left, right) => localName(left, language).localeCompare(localName(right, language), language))
 
   return <section className="cultivation-card bank-panel catalog-panel" aria-labelledby="catalog-heading">
@@ -116,14 +84,17 @@ function CatalogList({ crops }) {
       {calendar && <label className="catalog-month">
         {t('catalog.month')}
         <select className="bank-button" value={month} onChange={(event) => setMonth(Number(event.target.value))}>
-          {months.map((name, index) => <option key={name} value={index}>{formatMonth(formatter, index)}</option>)}
+          {calendarMonths.map((name, index) => <option key={name} value={index}>{t(`months.${name}`)}</option>)}
         </select>
       </label>}
     </div>
-    {calendar ? stages.map((stage) => {
+    {calendar ? calendarStages.map((stage) => {
       const matches = sorted.filter((crop) => containsMonth(crop, stage, month))
-      return <section className="catalog-season" key={stage}>
-        <h2>{t(`sheet.${stage}`)}</h2>
+      return <section className="catalog-season" aria-labelledby={`catalog-${stage}-heading`} key={stage}>
+        <h2 className={`catalog-season-heading catalog-season-${stage}`} id={`catalog-${stage}-heading`}>
+          <TaskIcon type={stage} />
+          {t(`sheet.${stage}`)}
+        </h2>
         {matches.length > 0 ? <CatalogCards crops={matches} language={language} />
           : <p>{t('catalog.noCrops')}</p>}
       </section>
@@ -147,42 +118,51 @@ function CatalogDetail({ crop, session, onLogin, expired, onSignOut }) {
   const language = i18n.resolvedLanguage
   const name = localName(crop, language)
   const [destination, setDestination] = useState(null)
-  const formatter = new Intl.DateTimeFormat(language, { month: 'long', timeZone: 'UTC' })
 
   function period(stage) {
     const start = monthIndex(crop[`${stage}Start`])
     const end = monthIndex(crop[`${stage}End`])
     if (start < 0) return t('catalog.noTransplant')
-    const first = formatMonth(formatter, start)
-    return start === end ? first : `${first} – ${formatMonth(formatter, end)}`
+    const first = t(`months.${calendarMonths[start]}`)
+    return start === end || end < 0 ? first : `${first} – ${t(`months.${calendarMonths[end]}`)}`
   }
 
   return <div className="bank-grid">
     <section className="cultivation-card bank-panel" aria-labelledby="catalog-crop-heading">
-      <div className="catalog-crop-title">
-        <CatalogIcon crop={crop.id} />
+      <header className="crop-feature">
+        <CropDetailIllustration crop={crop.id} />
         <h1 id="catalog-crop-heading">{name}</h1>
-      </div>
-      <dl className="catalog-facts">
-        {stages.map((stage) => <div key={stage}>
-          <dt>{t(stage === 'sowing' ? 'catalog.planting' : `sheet.${stage}`)}</dt>
-          <dd>{period(stage)}{stage === 'sowing' && ` · ${t(`catalog.methods.${crop.plantingMethod}`)}`}</dd>
-        </div>)}
-        <div>
-          <dt>{t('sheet.sunExposure')}</dt>
-          <dd>{t(crop.sunExposure === 'PARTIAL_SHADE' ? 'catalog.sunOrShade' : `sheet.exposures.${crop.sunExposure}`)}</dd>
-        </div>
-        <div>
-          <dt>{t('catalog.water')}</dt>
-          <dd>{t('catalog.amount', { min: crop.waterMin, max: crop.waterMax,
-            context: crop.waterMin === crop.waterMax ? 'single' : undefined })}
-            {crop.wateringGeneral && ` · ${t('catalog.generalEstimate')}`}
-            <small>{t('catalog.waterContext')}</small>
-          </dd>
-        </div>
-      </dl>
+      </header>
+      <section className="catalog-crop-section" aria-labelledby="catalog-periods-heading">
+        <h2 id="catalog-periods-heading">{t('catalog.periods')}</h2>
+        <dl className="catalog-periods">
+          {detailStages.map((stage) => <div key={stage}>
+            <dt>{t(stage === 'sowing' ? 'catalog.planting' : `sheet.${stage}`)}</dt>
+            <dd>{period(stage)}
+              {stage === 'sowing' && <small>{t(`catalog.methods.${crop.plantingMethod}`)}</small>}
+            </dd>
+          </div>)}
+        </dl>
+        <p className="catalog-note">{t('catalog.calendarContext')}</p>
+      </section>
+      <section className="catalog-crop-section catalog-care" aria-labelledby="catalog-care-heading">
+        <h2 id="catalog-care-heading">{t('catalog.care')}</h2>
+        <dl className="catalog-facts">
+          <div>
+            <dt>{t('sheet.sunExposure')}</dt>
+            <dd>{t(crop.sunExposure === 'PARTIAL_SHADE' ? 'catalog.sunOrShade' : `sheet.exposures.${crop.sunExposure}`)}</dd>
+          </div>
+          <div>
+            <dt>{t('catalog.water')}</dt>
+            <dd>{t('catalog.amount', { min: crop.waterMin, max: crop.waterMax,
+              context: crop.waterMin === crop.waterMax ? 'single' : undefined })}
+              {crop.wateringGeneral && ` · ${t('catalog.generalEstimate')}`}
+              <small>{t('catalog.waterContext')}</small>
+            </dd>
+          </div>
+        </dl>
+      </section>
       <p className="catalog-note">{language === 'es' ? crop.notesEs : crop.notesGl}</p>
-      <p className="catalog-note">{t('catalog.calendarContext')}</p>
       <div className="catalog-sources">
         <a href={crop.growingSource}>{t('catalog.growingSource')}</a>
         <a href={crop.wateringSource}>{t('catalog.wateringSource')}</a>
@@ -230,6 +210,7 @@ function CatalogEntry({ destination, crop, name, token, onSignOut, gardens }) {
 
   return <>
     <CultivationForm path={path} action={action} token={token} onSignOut={onSignOut}
+      conflict="flow.cultivationVarietyRequired"
       payload={(fields) => ({
         name,
         catalogId: crop.id,
@@ -243,8 +224,8 @@ function CatalogEntry({ destination, crop, name, token, onSignOut, gardens }) {
       <QuantityField label={destination === 'bank' ? 'seeds.quantityLabel' : 'flow.plantQuantity'} />
       {gardens && <GardenField gardens={gardens} />}
     </CultivationForm>
+    <ActionNotice>{sheetId && t('catalog.saved')}</ActionNotice>
     {sheetId && <div className="catalog-result">
-      <p role="status">{t('catalog.saved')}</p>
       <AppLink className="bank-button" href={`${cropSheetPath}${sheetId}`}>{t('catalog.openSheet')}</AppLink>
     </div>}
   </>

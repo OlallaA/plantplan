@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 import AppLink, { homeHref } from './AppLink.jsx'
+import ReminderIcon from './ReminderIcon.jsx'
+import EmptyInventory from './EmptyInventory.jsx'
 
 export default function CompletedRemindersPage({ token, userId, onSignOut }) {
   const { t, i18n } = useTranslation()
@@ -39,11 +41,14 @@ export default function CompletedRemindersPage({ token, userId, onSignOut }) {
           <p role="alert">{t('reminders.loadError')}</p>
           <button className="bank-button" type="button" onClick={() => openPage(page)}>{t('actions.retry')}</button>
         </div>
-        : history.items.length === 0 ? <p className="empty-reminders">{t('reminders.historyEmpty')}</p>
+        : history.items.length === 0 ? <EmptyInventory illustration={<span className="task-icon empty-history-icon">✓</span>}>
+          <p>{t('reminders.historyEmpty')}</p>
+        </EmptyInventory>
         : <ul className="reminder-list">
           {history.items.map(({ id, tipo, cropSheetName, gardenName, title, completedAt, scheduledDate }) => {
             const date = (completedAt ?? scheduledDate).slice(0, 10)
             return <li key={id} className="reminder">
+              <ReminderIcon type={tipo} />
               <div className="reminder-description">
                 <span className="reminder-task">{t(`reminders.types.${tipo}`)}</span>
                 <strong>{cropSheetName ?? title}</strong>

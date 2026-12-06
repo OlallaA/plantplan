@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
+import { calendarMonths } from '../lib/calendarMonths.js'
+import { cropDisplayName } from '../lib/cropDisplayName.js'
 import AppLink, { homeHref, seedBankHref } from './AppLink.jsx'
 import CultivationActions from './CultivationActions.jsx'
-import CatalogIcon, { hasCatalogIcon } from './CatalogIcon.jsx'
+import CropDetailIllustration from './CropDetailIllustration.jsx'
+import ActionNotice from './ActionNotice.jsx'
 
-const months = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE',
-  'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER']
 const periods = [
   ['sowing', 'sowingStartMonth', 'sowingEndMonth'],
   ['transplant', 'transplantStartMonth', 'transplantEndMonth'],
@@ -15,7 +16,7 @@ const periods = [
 const exposures = ['FULL_SUN', 'PARTIAL_SUN', 'PARTIAL_SHADE', 'SHADE']
 
 function monthName(value) {
-  return typeof value === 'number' ? months[value - 1] : value
+  return typeof value === 'number' ? calendarMonths[value - 1] : value
 }
 
 function editableValues(sheet) {
@@ -33,49 +34,53 @@ function editableValues(sheet) {
 }
 
 export default function CropSheetPage({ sheet, status, token, onSignOut, onRetry, onSaved,
-  stock, seeds, lots, crops, gardens, onCultivationChange }) {
+  stock, seeds, lots, crops, gardens, onCultivationChange, onDeleted }) {
   const { t } = useTranslation()
+  const [working, setWorking] = useState(false)
+  const requestProps = { token, onSignOut, disabled: working, onBusyChange: setWorking }
   return <div className="bank-page">
     <div className="sheet-nav">
       <AppLink className="bank-button" href={seedBankHref}>← {t('sheet.backToBank')}</AppLink>
       <AppLink className="bank-button" href={homeHref}>{t('actions.backToDashboard')}</AppLink>
     </div>
     <section className="cultivation-card bank-panel sheet-panel" aria-labelledby="sheet-heading">
-      <h1 id="sheet-heading">{t('sheet.heading')}</h1>
+      {(status !== 'ready' || !sheet) && <h1 id="sheet-heading">{t('sheet.heading')}</h1>}
       {status === 'loading' ? <p className="empty-state" role="status">{t('sheet.loading')}</p>
         : status === 'error' ? <div className="empty-state">
           <p role="alert">{t('sheet.loadError')}</p>
           <button type="button" className="bank-button" onClick={onRetry}>{t('actions.retry')}</button>
         </div> : sheet ? <>
-          <div className="sheet-summary">
-            {hasCatalogIcon(sheet.catalogIconId) && <CatalogIcon crop={sheet.catalogIconId} />}
-            <p className="sheet-name">{sheet.name}{sheet.variety && ` · ${sheet.variety}`}</p>
-            <span className="count-badge">
-              {stock === 0 ? t('sheet.noSeeds') : t('seeds.quantity', { count: stock })}
-            </span>
-          </div>
-          {sheet.waterMin != null && <p className="catalog-water">
-            {t('catalog.water')}{' · '}{t('catalog.amount', { min: sheet.waterMin, max: sheet.waterMax,
-              context: sheet.waterMin === sheet.waterMax ? 'single' : undefined })}
-            {sheet.wateringGeneral && ` · ${t('catalog.generalEstimate')}`}
-          </p>}
-          <CultivationActions sheetId={sheet.id} stock={stock} seeds={seeds} lots={lots} crops={crops} gardens={gardens}
-            token={token} onSignOut={onSignOut} onChanged={onCultivationChange} />
-          <h2 className="sheet-details-heading">{t('flow.editSheet')}</h2>
-          <CropSheetForm sheet={sheet} token={token} onSignOut={onSignOut} onSaved={onSaved} />
+          <header className="crop-feature">
+            <CropDetailIllustration crop={sheet.catalogIconId} />
+            <div className="crop-feature-copy">
+              <h1 id="sheet-heading">{cropDisplayName(sheet.name, sheet.catalogIconId, t)}</h1>
+              {sheet.variety && <p className="crop-feature-variety">{sheet.variety}</p>}
+              {sheet.waterMin != null && <p className="catalog-water">
+                {t('catalog.water')}{' · '}{t('catalog.amount', { min: sheet.waterMin, max: sheet.waterMax,
+                  context: sheet.waterMin === sheet.waterMax ? 'single' : undefined })}
+                {sheet.wateringGeneral && ` · ${t('catalog.generalEstimate')}`}
+              </p>}
+            </div>
+          </header>
+          <CultivationActions sheet={sheet} stock={stock} seeds={seeds} lots={lots} crops={crops} gardens={gardens}
+            {...requestProps} onChanged={onCultivationChange} />
+          <section className="sheet-edit-panel" aria-labelledby="sheet-edit-heading">
+            <h2 id="sheet-edit-heading">{t('flow.editSheet')}</h2>
+            <CropSheetForm sheet={sheet} {...requestProps} onSaved={onSaved} />
+          </section>
+          <DeleteCropSheet sheet={sheet} {...requestProps} onDeleted={onDeleted} />
         </>
           : <p className="empty-state" role="alert">{t('sheet.unavailable')}</p>}
     </section>
   </div>
 }
 
-function CropSheetForm({ sheet, token, onSignOut, onSaved }) {
-  const { t, i18n } = useTranslation()
+function CropSheetForm({ sheet, token, onSignOut, onSaved, disabled, onBusyChange }) {
+  const { t } = useTranslation()
   const [draft, setDraft] = useState(sheet)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(false)
-  const monthFormat = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: 'long', timeZone: 'UTC' })
   const values = editableValues(draft)
   const original = editableValues(sheet)
   const hasChanges = Object.keys(values).some((name) => values[name] !== original[name])
@@ -94,7 +99,7 @@ function CropSheetForm({ sheet, token, onSignOut, onSaved }) {
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || !hasChanges) return
+    if (disabled || busy || !hasChanges) return
     setSaved(false)
     if (!values.name) {
       setError('seeds.nameRequired')
@@ -102,6 +107,7 @@ function CropSheetForm({ sheet, token, onSignOut, onSaved }) {
     }
 
     setBusy(true)
+    onBusyChange(true)
     setError(null)
     try {
       const updated = await apiRequest(`/crop-sheets/${sheet.id}`, {
@@ -117,11 +123,12 @@ function CropSheetForm({ sheet, token, onSignOut, onSaved }) {
       else setError(failure.status === 409 ? 'sheet.duplicate' : 'sheet.saveError')
     } finally {
       setBusy(false)
+      onBusyChange(false)
     }
   }
 
   return <form className="bank-form" onSubmit={submit} aria-busy={busy}>
-    <fieldset disabled={busy}>
+    <fieldset disabled={disabled}>
       <div className="sheet-fields">
         <label>{t('seeds.cropName')}<input {...field('name')} maxLength={100} required /></label>
         <label>{t('seeds.varietyOptional')}<input {...field('variety')} maxLength={100} /></label>
@@ -139,17 +146,70 @@ function CropSheetForm({ sheet, token, onSignOut, onSaved }) {
           {[start, end].map((name) => <label key={name}>{t(name === start ? 'sheet.start' : 'sheet.end')}
             <select {...field(name, monthName(draft[name]))}>
               <option value="">{t('sheet.unspecified')}</option>
-              {months.map((month, index) => <option key={month} value={month}>{monthFormat.format(new Date(Date.UTC(2026, index, 1)))}</option>)}
+              {calendarMonths.map((month) => <option key={month} value={month}>{t(`months.${month}`)}</option>)}
             </select>
           </label>)}
         </fieldset>)}
       </div>
       <label>{t('seeds.notesOptional')}<textarea {...field('notes')} rows="3" /></label>
       {error && <p className="form-error" role="alert">{t(error)}</p>}
-      {saved && <p role="status">{t('sheet.saved')}</p>}
+      <ActionNotice>{saved && t('sheet.saved')}</ActionNotice>
       <button type="submit" disabled={busy || !hasChanges} className="bank-button bank-button-primary">
         {t(busy ? 'actions.saving' : 'sheet.save')}
       </button>
     </fieldset>
   </form>
+}
+
+function DeleteCropSheet({ sheet, token, onSignOut, disabled, onBusyChange, onDeleted }) {
+  const { t } = useTranslation()
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
+  const trigger = useRef(null)
+  const cancelButton = useRef(null)
+
+  async function remove(event) {
+    event.preventDefault()
+    if (disabled || busy) return
+    setBusy(true)
+    onBusyChange(true)
+    setError(false)
+    try {
+      await apiRequest(`/crop-sheets/${sheet.id}`, { token, method: 'DELETE' })
+      onDeleted(sheet.id)
+    } catch (failure) {
+      if (failure.status === 401) onSignOut(true, token)
+      else if (failure.status === 404) onDeleted(sheet.id)
+      else setError(true)
+    } finally {
+      setBusy(false)
+      onBusyChange(false)
+    }
+  }
+
+  function cancel() {
+    setConfirming(false)
+    setError(false)
+    requestAnimationFrame(() => trigger.current?.focus())
+  }
+
+  return <div className="sheet-delete">
+    {confirming ? <form onSubmit={remove} aria-busy={busy}>
+      <p id="sheet-delete-description">{t('sheet.confirmDelete', {
+        name: sheet.variety ? `${sheet.name} · ${sheet.variety}` : sheet.name,
+      })}</p>
+      {error && <p className="form-error" role="alert">{t('sheet.deleteError')}</p>}
+      <div className="quantity-buttons">
+        <button type="button" className="bank-button" disabled={disabled}
+          ref={cancelButton} onClick={cancel}>{t('actions.cancel')}</button>
+        <button type="submit" className="bank-button bank-button-danger" disabled={disabled}
+          aria-describedby="sheet-delete-description">{t(busy ? 'sheet.deleting' : 'sheet.delete')}</button>
+      </div>
+    </form> : <button type="button" className="bank-button bank-button-danger" ref={trigger}
+      disabled={disabled} onClick={() => {
+        setConfirming(true)
+        requestAnimationFrame(() => cancelButton.current?.focus())
+      }}>{t('sheet.delete')}</button>}
+  </div>
 }

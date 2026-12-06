@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CultivationForm from './CultivationForm.jsx'
 import GardenLocationFields from './GardenLocationFields.jsx'
@@ -20,13 +21,19 @@ function validateGarden({ name, latitude, longitude }, fields) {
   if ((latitude === null) !== (longitude === null)) return 'garden.coordinatesTogether'
 }
 
-export default function GardenForm({ garden, ...requestProps }) {
+export default function GardenForm({ garden, onSaved, ...requestProps }) {
   const { t } = useTranslation()
   const editing = Boolean(garden)
+  const [reset, setReset] = useState(0)
   return <CultivationForm {...requestProps}
     path={editing ? '/gardens/' + garden.id : '/gardens'} method={editing ? 'PUT' : 'POST'}
-    action={editing ? 'actions.saveGarden' : 'actions.createGarden'} payload={gardenPayload} validate={validateGarden}>
+    action={editing ? 'actions.saveGarden' : 'actions.createGarden'} payload={gardenPayload} validate={validateGarden}
+    validationLabels={{ name: 'flow.gardenName' }}
+    onSaved={(result) => {
+      if (!editing) setReset((value) => value + 1)
+      onSaved(result)
+    }}>
     <label>{t('flow.gardenName')}<input name="name" defaultValue={garden?.name} maxLength={100} required /></label>
-    <GardenLocationFields garden={garden} />
+    <GardenLocationFields key={reset} garden={garden} />
   </CultivationForm>
 }

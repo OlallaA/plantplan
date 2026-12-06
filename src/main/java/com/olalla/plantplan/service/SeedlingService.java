@@ -1,7 +1,6 @@
 package com.olalla.plantplan.service;
 
 import com.olalla.plantplan.dto.QuantityAdjustmentRequest;
-import com.olalla.plantplan.dto.CropCreateRequest;
 import com.olalla.plantplan.dto.CropResponse;
 import com.olalla.plantplan.dto.SeedResponse;
 import com.olalla.plantplan.dto.SeedlingCreateRequest;
@@ -80,10 +79,13 @@ public class SeedlingService {
     @Transactional
     public SeedlingEntryResponse registerPlantlets(Long userId, SeedlingEntryRequest request) {
         CropSheet sheet = cropSheetService.findOrCreateByName(userId, request.name(), request.variety(),
-                request.catalogId(), request.catalogLanguage());
-        SeedlingResponse seedling = create(sheet, new SeedlingCreateRequest(
-                request.quantity(), null, null, null, null, sheet.getId()));
-        return new SeedlingEntryResponse(seedling, cropSheetService.toResponse(sheet));
+                request.catalogId(), request.catalogLanguage(), request.cropSheetId());
+        LocalDate today = CultivationDate.today();
+        Seedling seedling = seedlingRepository
+                .findFirstByCropSheetIdAndRegistrationDateAndSowingDateIsNullOrderById(sheet.getId(), today)
+                .orElseGet(() -> newLot(sheet, null, today));
+        SeedlingResponse response = addToLot(seedling, request.quantity());
+        return new SeedlingEntryResponse(response, cropSheetService.toResponse(sheet));
     }
 
     @Transactional
@@ -91,9 +93,10 @@ public class SeedlingService {
         cropSheetService.lockUser(userId);
         CropSheet sheet = cropSheetService.findOwnedEntity(userId, cropSheetId);
         List<SeedResponse> seeds = seedService.consumeStock(sheet, request.quantity());
-        SeedlingResponse seedling = create(sheet, new SeedlingCreateRequest(
-                request.quantity(), LocalDate.now(), 0, null, null, cropSheetId));
-        return new SowResponse(seedling, seeds);
+        LocalDate today = CultivationDate.today();
+        Seedling seedling = seedlingRepository.findFirstByCropSheetIdAndSowingDateOrderById(cropSheetId, today)
+                .orElseGet(() -> newLot(sheet, today, null));
+        return new SowResponse(addToLot(seedling, request.quantity()), seeds);
     }
 
     @Transactional
@@ -104,17 +107,38 @@ public class SeedlingService {
         if (request.quantity() > seedling.getRemainingQuantity()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "No hay suficientes plantas en este lote");
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = CultivationDate.today();
         if (seedling.getSowingDate() != null && today.isBefore(seedling.getSowingDate())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El trasplante es anterior a la fecha de siembra");
         }
 
-        CropResponse crop = cropService.create(userId, new CropCreateRequest(request.quantity(), today,
-                null, null, null, seedling.getCropSheet().getId(), request.gardenId()));
+        CropResponse crop = cropService.addPlanting(userId, seedling.getCropSheet(), request.gardenId(),
+                today, request.quantity());
         seedling.setTransplantedQuantity(transplanted + request.quantity());
         seedling.setTransplantDate(today);
         reminderService.generateForSeedling(seedling);
         return new TransplantResponse(toResponse(seedling), crop);
+    }
+
+    private Seedling newLot(CropSheet sheet, LocalDate sowingDate, LocalDate registrationDate) {
+        Seedling seedling = new Seedling();
+        seedling.setCropSheet(sheet);
+        seedling.setSowingDate(sowingDate);
+        seedling.setRegistrationDate(registrationDate);
+        seedling.setSownQuantity(0);
+        if (sowingDate != null) {
+            seedling.setTransplantedQuantity(0);
+        }
+        return seedling;
+    }
+
+    private SeedlingResponse addToLot(Seedling seedling, int quantity) {
+        long total = (long) seedling.getSownQuantity() + quantity;
+        if (total > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("La cantidad total de plantel supera el máximo permitido");
+        }
+        seedling.setSownQuantity((int) total);
+        return saveLot(seedling);
     }
 
     private SeedlingResponse create(CropSheet cropSheet, SeedlingCreateRequest request) {
@@ -129,6 +153,10 @@ public class SeedlingService {
                 cropSheet
         );
 
+        return saveLot(seedling);
+    }
+
+    private SeedlingResponse saveLot(Seedling seedling) {
         Seedling saved = seedlingRepository.save(seedling);
         reminderService.generateForSeedling(saved);
         return toResponse(saved);
@@ -139,12 +167,17 @@ public class SeedlingService {
         cropSheetService.lockUser(userId);
         Seedling seedling = findOwnedEntity(userId, id);
         CropSheet cropSheet = cropSheetService.findOwnedEntity(userId, request.cropSheetId());
+        Integer transplanted = request.transplantedQuantity() == null
+                ? seedling.getTransplantedQuantity() : request.transplantedQuantity();
+        if (seedling.getTransplantedQuantity() != null && transplanted < seedling.getTransplantedQuantity()) {
+            throw new IllegalArgumentException("La cantidad trasplantada no puede ser menor que la registrada");
+        }
 
         applyRequest(
                 seedling,
                 request.sownQuantity(),
                 request.sowingDate(),
-                request.transplantedQuantity(),
+                transplanted,
                 request.transplantDate(),
                 request.notes(),
                 cropSheet
@@ -182,9 +215,8 @@ public class SeedlingService {
             String notes,
             CropSheet cropSheet
     ) {
-        seedling.setSownQuantity(sownQuantity);
+        seedling.setQuantities(sownQuantity, transplantedQuantity);
         seedling.setSowingDate(sowingDate);
-        seedling.setTransplantedQuantity(transplantedQuantity);
         seedling.setTransplantDate(transplantDate);
         seedling.setNotes(notes);
         seedling.setCropSheet(cropSheet);
@@ -212,6 +244,7 @@ public class SeedlingService {
                 seedling.getId(),
                 seedling.getSownQuantity(),
                 seedling.getSowingDate(),
+                seedling.getRegistrationDate(),
                 seedling.getTransplantedQuantity(),
                 seedling.getTransplantDate(),
                 seedling.getNotes(),

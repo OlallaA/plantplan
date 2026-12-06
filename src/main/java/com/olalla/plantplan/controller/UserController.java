@@ -1,5 +1,10 @@
 package com.olalla.plantplan.controller;
 
+import com.olalla.plantplan.dto.AccountDeletionRequest;
+import com.olalla.plantplan.dto.EmailChangeConfirmation;
+import com.olalla.plantplan.dto.EmailChangeRequest;
+import com.olalla.plantplan.dto.PasswordChangeRequest;
+import com.olalla.plantplan.dto.ProfileNameRequest;
 import com.olalla.plantplan.dto.UserResponse;
 import com.olalla.plantplan.dto.UserUpdateRequest;
 import com.olalla.plantplan.entity.Role;
@@ -12,6 +17,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -56,12 +62,40 @@ public class UserController {
         return userService.update(user.id(), id, request);
     }
 
+    @PutMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @Valid @RequestBody PasswordChangeRequest request
+    ) {
+        userService.changePassword(user.id(), request);
+    }
+
+    @PutMapping("/me/name")
+    public UserResponse changeName(@AuthenticationPrincipal AuthenticatedUser user,
+                                   @Valid @RequestBody ProfileNameRequest request) {
+        return userService.changeName(user.id(), request.name());
+    }
+
+    @PostMapping("/me/email-change")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void requestEmailChange(@AuthenticationPrincipal AuthenticatedUser user,
+                                   @Valid @RequestBody EmailChangeRequest request) {
+        userService.requestEmailChange(user.id(), request);
+    }
+
+    @PostMapping("/email-change/confirm")
+    public Long confirmEmailChange(@Valid @RequestBody EmailChangeConfirmation request) {
+        return userService.confirmEmailChange(request.token());
+    }
+
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(
             @AuthenticationPrincipal AuthenticatedUser user,
-            @PathVariable Long id
+            @PathVariable Long id,
+            @Valid @RequestBody AccountDeletionRequest request
     ) {
-        userService.delete(user.id(), id);
+        userService.delete(user.id(), id, request.currentPassword());
     }
 }

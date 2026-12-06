@@ -43,6 +43,7 @@ public class GardenService {
 
     @Transactional
     public GardenResponse create(Long userId, GardenCreateRequest request) {
+        validateCoordinates(request.latitude(), request.longitude());
         User user = lockUser(userId);
 
         Garden garden = new Garden();
@@ -59,7 +60,9 @@ public class GardenService {
 
     @Transactional
     public GardenResponse update(Long userId, Long gardenId, GardenUpdateRequest request) {
+        lockUser(userId);
         Garden garden = findOwnedEntity(userId, gardenId);
+        validateCoordinates(request.latitude(), request.longitude());
 
         garden.setName(request.name());
         garden.setLocation(request.location());
@@ -85,6 +88,15 @@ public class GardenService {
         }
 
         return garden;
+    }
+
+    private void validateCoordinates(Double latitude, Double longitude) {
+        if (latitude == null && longitude == null) return;
+        if (latitude == null || longitude == null
+                || !Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            throw new IllegalArgumentException("La latitud y la longitud deben estar juntas y dentro de rango");
+        }
     }
 
     private Garden findEntityById(Long id) {

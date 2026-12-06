@@ -19,5 +19,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     boolean existsByEmail(String email);
 
-    boolean existsByEmailAndIdNot(String email, Long id);
+    boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
+
+    @Query("select u.id from User u where u.pendingEmailChange.digest = :digest")
+    Optional<Long> findIdByEmailChangeDigest(@Param("digest") String digest);
 }

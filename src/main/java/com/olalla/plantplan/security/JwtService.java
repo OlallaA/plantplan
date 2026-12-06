@@ -3,14 +3,21 @@ package com.olalla.plantplan.security;
 import com.olalla.plantplan.config.JwtProperties;
 import com.olalla.plantplan.entity.Role;
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
+import java.util.HexFormat;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class JwtService {
@@ -41,34 +48,45 @@ public class JwtService {
         return Keys.hmacShaKeyFor(decoded);
     }
 
-    public String generateToken(Long userId, Role role) {
+    public String generateToken(Long userId, Role role, long credentialVersion) {
         Instant now = Instant.now();
         Instant expiresAt = now.plusSeconds(properties.expiration());
 
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(String.valueOf(userId))
                 .claim("role", role.name())
+                .claim("ver", credentialVersion)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
                 .signWith(key)
                 .compact();
     }
 
-    public boolean isValid(String token) {
+    public Optional<SessionClaims> readSession(String token) {
         try {
-            parseClaims(token);
-            return true;
-        } catch (Exception exception) {
-            return false;
+            Claims claims = parseClaims(token);
+            Long version = claims.get("ver", Long.class);
+            if (claims.getExpiration() == null) return Optional.empty();
+            return Optional.of(new SessionClaims(Long.parseLong(claims.getSubject()), version == null ? 0 : version,
+                    fingerprint(token), claims.getExpiration().toInstant()));
+        } catch (JwtException | IllegalArgumentException exception) {
+            return Optional.empty();
         }
     }
 
-    public Long extractUserId(String token) {
-        return Long.valueOf(parseClaims(token).getSubject());
+    public record SessionClaims(long userId, long credentialVersion, String fingerprint, Instant expiresAt) {
     }
 
-    public Role extractRole(String token) {
-        return Role.valueOf(parseClaims(token).get("role", String.class));
+    private String fingerprint(String token) {
+        // The signed input is stable even if the signature has more than one Base64 representation.
+        String signedInput = token.substring(0, token.lastIndexOf('.'));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(signedInput.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is required to identify revoked sessions", exception);
+        }
     }
 
     private Claims parseClaims(String token) {

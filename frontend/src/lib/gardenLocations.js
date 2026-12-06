@@ -32,6 +32,6 @@ export async function locateGardenCandidate(candidate, signal) {
 }
 
 export async function nearbyGardenLocation({ latitude, longitude }, signal) {
-  const match = await geocode('reverseGeocode', { lat: latitude, lon: longitude }, signal)
+  const match = await geocode('reverseGeocode', { lat: latitude.toFixed(2), lon: longitude.toFixed(2) }, signal)
   return labelFor({ address: match.poblacion || match.muni, muni: match.muni, province: match.province })
 }

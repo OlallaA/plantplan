@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
-import AppLink, { homeHref } from './AppLink.jsx'
+import AppLink, { homeHref, seedBankEntryId } from './AppLink.jsx'
+import RelatedCropSheets from './RelatedCropSheets.jsx'
+import ActionNotice from './ActionNotice.jsx'
 import { SeedInventoryMessage, SeedPacket } from './SeedBankCard.jsx'
+import CropEntryFields, { readCropEntry } from './CropEntryFields.jsx'
 
-export default function SeedBankPage({ inventory, onRetry, token, onSignOut, onStockSaved }) {
+export default function SeedBankPage({ inventory, archiveStatus, activeSheets, archivedSheets, deletedSheet,
+  onRetry, token, onSignOut, onStockSaved }) {
   const { t } = useTranslation()
   const { seeds, status } = inventory
 
@@ -16,22 +20,25 @@ export default function SeedBankPage({ inventory, onRetry, token, onSignOut, onS
           <h1 id="bank-heading">{t('seeds.heading')}</h1>
           {status === 'ready' && <span className="count-badge">{t('seeds.records', { count: seeds.length })}</span>}
         </div>
+        <ActionNotice>{deletedSheet && t('sheet.deleted')}</ActionNotice>
         {seeds.length ? <ul className="wood-cabinet full-seed-list">
           {seeds.map((seed) => <li key={seed.id}>
             <SeedPacket seed={seed} />
             {seed.notes && <p className="seed-notes">{seed.notes}</p>}
           </li>)}
         </ul> : <SeedInventoryMessage status={status} onRetry={onRetry} />}
+        <RelatedCropSheets activeHeading="sheet.activeWithoutStock" activeSheets={activeSheets}
+          archivedSheets={archivedSheets} status={archiveStatus} onRetry={onRetry} />
       </section>
-      {status === 'ready' && <section className="cultivation-card bank-panel" id="engadir-sementes" tabIndex={-1} aria-labelledby="add-seed-heading">
+      {status === 'ready' && <section className="cultivation-card bank-panel" id={seedBankEntryId} tabIndex={-1} aria-labelledby="add-seed-heading">
         <h2 id="add-seed-heading">{t('actions.addSeeds')}</h2>
-        <SeedForm token={token} onSignOut={onSignOut} onStockSaved={onStockSaved} />
+        <SeedForm sheets={inventory.sheets} token={token} onSignOut={onSignOut} onStockSaved={onStockSaved} />
       </section>}
     </div>
   </div>
 }
 
-function SeedForm({ token, onSignOut, onStockSaved }) {
+function SeedForm({ sheets, token, onSignOut, onStockSaved }) {
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -41,9 +48,9 @@ function SeedForm({ token, onSignOut, onStockSaved }) {
     event.preventDefault()
     const form = event.currentTarget
     const fields = new FormData(form)
-    const name = fields.get('name').trim()
+    const crop = readCropEntry(fields)
     setSaved(false)
-    if (!name) {
+    if (!crop.name) {
       setError('seeds.nameRequired')
       return
     }
@@ -54,8 +61,7 @@ function SeedForm({ token, onSignOut, onStockSaved }) {
       const result = await apiRequest('/seeds/stock', {
         token,
         body: {
-          name,
-          variety: fields.get('variety').trim() || null,
+          ...crop,
           quantity: Number(fields.get('quantity')),
           notes: fields.get('notes').trim() || null,
         },
@@ -65,7 +71,7 @@ function SeedForm({ token, onSignOut, onStockSaved }) {
       setSaved(true)
     } catch (failure) {
       if (failure.status === 401) onSignOut(true, token)
-      else setError('seeds.saveError')
+      else setError(failure.status === 409 ? 'flow.cultivationVarietyRequired' : 'seeds.saveError')
     } finally {
       setBusy(false)
     }
@@ -73,12 +79,11 @@ function SeedForm({ token, onSignOut, onStockSaved }) {
 
   return <form className="bank-form" onSubmit={submit} aria-busy={busy}>
     <fieldset disabled={busy}>
-      <label>{t('seeds.cropName')}<input name="name" maxLength={100} required /></label>
-      <label>{t('seeds.varietyOptional')}<input name="variety" maxLength={100} /></label>
+      <CropEntryFields sheets={sheets} />
       <label>{t('seeds.quantityLabel')}<input name="quantity" type="number" min="1" max="2147483647" step="1" required /></label>
       <label>{t('seeds.notesOptional')}<textarea name="notes" rows="2" /></label>
       {error && <p className="form-error" role="alert">{t(error)}</p>}
-      {saved && <p role="status">{t('seeds.saved')}</p>}
+      <ActionNotice>{saved && t('seeds.saved')}</ActionNotice>
       <button type="submit" className="bank-button bank-button-primary">{t(busy ? 'actions.saving' : 'seeds.save')}</button>
     </fieldset>
   </form>

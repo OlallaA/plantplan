@@ -3,6 +3,7 @@ package com.olalla.plantplan.service;
 import com.olalla.plantplan.dto.QuantityAdjustmentRequest;
 import com.olalla.plantplan.dto.SeedCreateRequest;
 import com.olalla.plantplan.dto.SeedResponse;
+import com.olalla.plantplan.dto.SeedStockQuantityRequest;
 import com.olalla.plantplan.dto.SeedStockRequest;
 import com.olalla.plantplan.dto.SeedStockResponse;
 import com.olalla.plantplan.dto.SeedUpdateRequest;
@@ -72,7 +73,7 @@ public class SeedService {
     @Transactional
     public SeedStockResponse addStock(Long userId, SeedStockRequest request) {
         CropSheet sheet = cropSheetService.findOrCreateByName(userId, request.name(), request.variety(),
-                request.catalogId(), request.catalogLanguage());
+                request.catalogId(), request.catalogLanguage(), request.cropSheetId());
         SeedResponse seed = increaseStock(sheet, request.quantity(), request.notes());
         return new SeedStockResponse(seed, cropSheetService.toResponse(sheet));
     }
@@ -81,6 +82,22 @@ public class SeedService {
     public SeedResponse addStockToSheet(Long userId, Long cropSheetId, int quantity) {
         cropSheetService.lockUser(userId);
         return increaseStock(findOwnedCropSheet(userId, cropSheetId), quantity, null);
+    }
+
+    @Transactional
+    public List<SeedResponse> adjustSheetQuantity(Long userId, Long cropSheetId, SeedStockQuantityRequest request) {
+        cropSheetService.lockUser(userId);
+        CropSheet sheet = findOwnedCropSheet(userId, cropSheetId);
+        long stock = seedRepository.findByCropSheetId(cropSheetId).stream().mapToLong(Seed::getQuantity).sum();
+        if (stock != request.expectedQuantity()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La cantidad disponible ha cambiado");
+        }
+        if (request.quantity() > stock) {
+            increaseStock(sheet, (int) (request.quantity() - stock), null);
+        } else if (request.quantity() < stock) {
+            consumeStock(sheet, stock - request.quantity());
+        }
+        return findByCropSheetId(userId, cropSheetId);
     }
 
     private SeedResponse increaseStock(CropSheet sheet, int quantity, String notes) {
@@ -105,7 +122,7 @@ public class SeedService {
         return toResponse(seed);
     }
 
-    List<SeedResponse> consumeStock(CropSheet sheet, int quantity) {
+    List<SeedResponse> consumeStock(CropSheet sheet, long quantity) {
         List<Seed> entries = seedRepository.findByCropSheetId(sheet.getId()).stream()
                 .filter(seed -> seed.getQuantity() > 0)
                 .sorted(Comparator.comparing(Seed::getId))
@@ -116,10 +133,10 @@ public class SeedService {
         }
 
         List<SeedResponse> updated = new ArrayList<>();
-        int remaining = quantity;
+        long remaining = quantity;
         for (Seed seed : entries) {
             if (remaining == 0) break;
-            int consumed = Math.min(seed.getQuantity(), remaining);
+            int consumed = (int) Math.min(seed.getQuantity(), remaining);
             seed.setQuantity(seed.getQuantity() - consumed);
             remaining -= consumed;
             if (seed.getQuantity() == 0) reminderService.generateForSeed(seed);

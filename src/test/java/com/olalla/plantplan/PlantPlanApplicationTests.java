@@ -4,10 +4,14 @@ import com.olalla.plantplan.exception.WeatherProviderException;
 import com.olalla.plantplan.weather.WeatherProvider;
 import com.olalla.plantplan.weather.WeatherProvider.RainfallDay;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -22,10 +26,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +43,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -46,7 +55,7 @@ import static org.mockito.Mockito.when;
 class PlantPlanApplicationTests {
 
     private static final String DATABASE_URL = "jdbc:h2:mem:validation_" + UUID.randomUUID();
-    private static final String TEST_PASSWORD = "Validation-1234";
+    private static final String TEST_PASSWORD = "Validation-12345";
 
     // Higher precedence than environment variables: never connect to development MySQL.
     @DynamicPropertySource
@@ -65,7 +74,12 @@ class PlantPlanApplicationTests {
         new SecureRandom().nextBytes(key);
         String encodedKey = Base64.getEncoder().encodeToString(key);
         registry.add("plantplan.jwt.secret", () -> encodedKey);
+        registry.add("plantplan.email.from", () -> "plantplan@example.test");
+        registry.add("plantplan.email.public-url", () -> "https://plantplan.example.test");
     }
+
+    @MockitoBean
+    private JavaMailSender mailSender;
 
     @LocalServerPort
     private int port;
@@ -152,6 +166,143 @@ class PlantPlanApplicationTests {
         assertEquals("Updated garden", body(updated).path("name").asString());
         assertEquals(204, request("DELETE", "/api/gardens/" + id, token, null).statusCode());
         assertEquals(404, request("GET", "/api/gardens/" + id, token, null).statusCode());
+    }
+
+    @Test
+    void changingPasswordRequiresAuthenticationAndTheCurrentPassword() throws Exception {
+        var account = registerAndLogin();
+        var user = account.path("user");
+        String token = account.path("token").asString();
+        String email = user.path("email").asString();
+        String path = "/api/users/me/password";
+        String nextPassword = "Changed-12345678";
+        var credentials = Map.of("email", email, "password", TEST_PASSWORD);
+        String otherSession = body(request("POST", "/api/auth/login", null, credentials)).path("token").asString();
+        assertNotEquals(token, otherSession);
+        var change = Map.of("currentPassword", TEST_PASSWORD, "newPassword", nextPassword);
+
+        assertEquals(401, request("PUT", path, null, change).statusCode());
+        assertEquals(403, request("PUT", path, token,
+                Map.of("currentPassword", "Wrong-1234", "newPassword", nextPassword)).statusCode());
+        assertEquals(400, request("PUT", path, token,
+                Map.of("currentPassword", TEST_PASSWORD, "newPassword", "á".repeat(37))).statusCode());
+
+        String userPath = "/api/users/" + user.path("id").asLong();
+        assertEquals(403, request("PUT", userPath, token,
+                Map.of("name", user.path("name").asString(), "email", email, "password", nextPassword)).statusCode());
+
+        assertEquals(204, request("PUT", path, token, change).statusCode());
+        assertEquals(401, request("PUT", path, token, change).statusCode());
+        assertEquals(401, request("GET", userPath, otherSession, null).statusCode());
+        assertEquals(400, request("POST", "/api/auth/login", null,
+                Map.of("email", email, "password", TEST_PASSWORD)).statusCode());
+        assertEquals(200, request("POST", "/api/auth/login", null,
+                Map.of("email", email, "password", nextPassword)).statusCode());
+    }
+
+    @Test
+    void emailChangeOnlyRequiresAnAuthenticatedSessionAndOneTimeConfirmation() throws Exception {
+        var account = registerAndLogin();
+        long id = account.path("user").path("id").asLong();
+        String oldEmail = account.path("user").path("email").asString();
+        String newEmail = UUID.randomUUID() + "@example.test";
+        String token = account.path("token").asString();
+        String endpoint = "/api/users/me/email-change";
+        var payload = Map.of("email", newEmail, "language", "es");
+
+        assertEquals(401, request("PUT", "/api/users/me/name", null, Map.of("name", "Nome novo")).statusCode());
+        var name = request("PUT", "/api/users/me/name", token, Map.of("name", "  Nome novo  "));
+        assertEquals(200, name.statusCode(), name::body);
+        assertEquals("Nome novo", body(name).path("name").asString());
+        assertEquals(409, request("PUT", "/api/users/" + id, token,
+                Map.of("name", "Nome novo", "email", newEmail, "currentPassword", TEST_PASSWORD)).statusCode());
+        assertEquals(401, request("POST", endpoint, null, payload).statusCode());
+        verifyNoInteractions(mailSender);
+        assertEquals(204, request("POST", endpoint, token, payload).statusCode());
+        assertEquals(429, request("POST", endpoint, token, payload).statusCode());
+
+        ArgumentCaptor<SimpleMailMessage> messages = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender, times(2)).send(messages.capture());
+        assertArrayEquals(new String[]{newEmail}, messages.getAllValues().getFirst().getTo());
+        assertArrayEquals(new String[]{oldEmail}, messages.getAllValues().getLast().getTo());
+        String confirmationToken = messages.getAllValues().getFirst().getText().split("/confirmar-correo#")[1];
+        assertTrue(confirmationToken.matches("[A-Za-z0-9_-]{43}"));
+        assertEquals(oldEmail, body(request("GET", "/api/users/" + id, token, null)).path("email").asString());
+        assertEquals(400, request("POST", "/api/auth/login", null,
+                Map.of("email", newEmail, "password", TEST_PASSWORD)).statusCode());
+
+        var confirmed = request("POST", "/api/users/email-change/confirm", null, Map.of("token", confirmationToken));
+        assertEquals(200, confirmed.statusCode(), confirmed::body);
+        assertEquals(id, body(confirmed).asLong());
+        assertEquals(400, request("POST", "/api/users/email-change/confirm", null, Map.of("token", confirmationToken)).statusCode());
+        assertEquals(401, request("GET", "/api/users/" + id, token, null).statusCode());
+        assertEquals(400, request("POST", "/api/auth/login", null,
+                Map.of("email", oldEmail, "password", TEST_PASSWORD)).statusCode());
+        var signedIn = request("POST", "/api/auth/login", null, Map.of("email", newEmail, "password", TEST_PASSWORD));
+        assertEquals(200, signedIn.statusCode(), signedIn::body);
+        assertEquals("Nome novo", body(signedIn).path("user").path("name").asString());
+    }
+
+    @Test
+    void failedEmailDeliveryRollsBackAndExpiredLinksDoNotChangeTheAccount() throws Exception {
+        var account = registerAndLogin();
+        long id = account.path("user").path("id").asLong();
+        String token = account.path("token").asString();
+        var payload = Map.of("email", UUID.randomUUID() + "@example.test");
+        doThrow(new MailSendException("SMTP unavailable")).doNothing().when(mailSender).send(any(SimpleMailMessage.class));
+
+        assertEquals(503, request("POST", "/api/users/me/email-change", token, payload).statusCode());
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        assertNull(jdbc.queryForObject("select pending_email from users where id = ?", String.class, id));
+        assertEquals(204, request("POST", "/api/users/me/email-change", token, payload).statusCode());
+        ArgumentCaptor<SimpleMailMessage> messages = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mailSender, times(3)).send(messages.capture());
+        String confirmation = messages.getAllValues().get(1).getText().split("/confirmar-correo#")[1];
+        jdbc.update("update users set email_change_expires_at = ? where id = ?", java.sql.Timestamp.from(Instant.EPOCH), id);
+        assertEquals(400, request("POST", "/api/users/email-change/confirm", null, Map.of("token", confirmation)).statusCode());
+        assertEquals(account.path("user").path("email").asString(),
+                body(request("GET", "/api/users/" + id, token, null)).path("email").asString());
+    }
+
+    @Test
+    void logoutRevokesOnlyTheCurrentSession() throws Exception {
+        var account = registerAndLogin();
+        String firstToken = account.path("token").asString();
+        String email = account.path("user").path("email").asString();
+        var login = Map.of("email", email, "password", TEST_PASSWORD);
+        String secondToken = body(request("POST", "/api/auth/login", null, login)).path("token").asString();
+        assertEquals(401, request("POST", "/api/auth/logout", null, null).statusCode());
+        assertEquals(204, request("POST", "/api/auth/logout", firstToken, null).statusCode());
+        assertEquals(401, request("GET", "/api/gardens", firstToken, null).statusCode());
+        assertEquals(200, request("GET", "/api/gardens", secondToken, null).statusCode());
+    }
+
+    @Test
+    void registrationAppliesPasswordPolicyAndRepeatedLoginAttemptsAreLimited() throws Exception {
+        String email = UUID.randomUUID() + "@example.test";
+        for (String password : List.of("Short-1234", "á".repeat(37))) {
+            assertEquals(400, request("POST", "/api/auth/register", null,
+                    Map.of("name", "Validation user", "email", email, "password", password)).statusCode());
+        }
+        assertEquals(201, request("POST", "/api/auth/register", null,
+                Map.of("name", "Validation user", "email", email, "password", TEST_PASSWORD)).statusCode());
+        var incorrect = Map.of("email", email, "password", "Incorrect-password");
+        for (int attempt = 0; attempt < 8; attempt++) {
+            assertEquals(400, request("POST", "/api/auth/login", null, incorrect).statusCode());
+        }
+        assertEquals(429, request("POST", "/api/auth/login", null, incorrect).statusCode());
+    }
+
+    @Test
+    void gardenCoordinatesMustBePairedAndWithinBounds() throws Exception {
+        String token = registerAndLogin().path("token").asString();
+        String path = "/api/gardens";
+        assertEquals(400, request("POST", path, token, Map.of("name", "Missing longitude", "latitude", 42)).statusCode());
+        long id = createRecord(token, "gardens", Map.of("name", "Located garden", "latitude", 42, "longitude", -8));
+        assertEquals(400, request("PUT", path + "/" + id, token,
+                Map.of("name", "Invalid longitude", "latitude", 42, "longitude", 181)).statusCode());
+        var saved = body(request("GET", path + "/" + id, token, null));
+        assertEquals(-8.0, saved.path("longitude").asDouble());
     }
 
     @Test
@@ -246,10 +397,14 @@ class PlantPlanApplicationTests {
         long otherUser = otherAccount.path("user").path("id").asLong();
         long otherGarden = createRecord(otherToken, "gardens", Map.of("name", "Other account's garden"));
         long otherReminder = addReminder(otherUser, "garden_id", otherGarden);
-        assertStatus(403, "DELETE", "users/" + user, otherToken);
+        var deletion = Map.of("currentPassword", TEST_PASSWORD);
+        assertEquals(403, request("DELETE", "/api/users/" + user, otherToken, deletion).statusCode());
         assertStatus(200, "GET", "reminders/" + accountReminder, token);
 
-        assertStatus(204, "DELETE", "users/" + user, token);
+        assertEquals(400, request("DELETE", "/api/users/" + user, token, null).statusCode());
+        assertEquals(403, request("DELETE", "/api/users/" + user, token,
+                Map.of("currentPassword", "Wrong-password")).statusCode());
+        assertEquals(204, request("DELETE", "/api/users/" + user, token, deletion).statusCode());
         assertStatus(401, "GET", "gardens", token);
         assertStatus(404, "GET", "users/" + user, otherToken);
         assertStatus(404, "GET", "gardens/" + garden, otherToken);
@@ -604,6 +759,70 @@ class PlantPlanApplicationTests {
     }
 
     @Test
+    void entriesWithoutVarietyReuseTheOnlySheetAndRequireAChoiceWhenAmbiguous() throws Exception {
+        String token = registerAndLogin().path("token").asString();
+        long garden = createRecord(token, "gardens", Map.of("name", "Garden"));
+        long cherry = createRecord(token, "crop-sheets", Map.of(
+                "name", "Tomate", "variety", "Cherry", "notes", "Ficha anotada", "wateringFrequencyDays", 3));
+
+        for (String endpoint : List.of("seeds/stock", "seedlings/entry", "crops/entry")) {
+            Map<String, Object> input = new HashMap<>(Map.of("name", " tomate ", "quantity", 2));
+            if (endpoint.equals("crops/entry")) input.put("gardenId", garden);
+            var response = request("POST", "/api/" + endpoint, token, input);
+            assertEquals(endpoint.equals("seeds/stock") ? 200 : 201, response.statusCode(), response::body);
+            JsonNode sheet = body(response).path("cropSheet");
+            assertEquals(cherry, sheet.path("id").asLong());
+            assertEquals("Cherry", sheet.path("variety").asString());
+            assertEquals("Ficha anotada", sheet.path("notes").asString());
+            assertEquals(3, sheet.path("wateringFrequencyDays").asInt());
+        }
+
+        var catalogEntry = request("POST", "/api/seeds/stock", token,
+                Map.of("name", "Tomate", "catalogId", "tomato", "catalogLanguage", "gl", "quantity", 1));
+        assertEquals(200, catalogEntry.statusCode(), catalogEntry::body);
+        assertEquals(cherry, body(catalogEntry).path("cropSheet").path("id").asLong());
+
+        long rosa = createRecord(token, "crop-sheets", Map.of("name", "Tomate", "variety", "Rosa"));
+        assertEquals(409, request("POST", "/api/seedlings/entry", token,
+                Map.of("name", "Tomate", "quantity", 1)).statusCode());
+        var chosenVariety = request("POST", "/api/seedlings/entry", token,
+                Map.of("name", "Tomate", "variety", "rosa", "quantity", 1));
+        assertEquals(201, chosenVariety.statusCode());
+        assertEquals(rosa, body(chosenVariety).path("cropSheet").path("id").asLong());
+        assertEquals(2, body(request("GET", "/api/crop-sheets", token, null)).size());
+    }
+
+    @Test
+    void selectedCropSheetKeepsItsDataAndTypedCatalogNameLoadsDefaults() throws Exception {
+        String token = registerAndLogin().path("token").asString();
+        String otherToken = registerAndLogin().path("token").asString();
+        long sheet = createRecord(token, "crop-sheets",
+                Map.of("name", "Tomate", "variety", "Cherry", "notes", "Notas da miña ficha"));
+        long otherSheet = createRecord(token, "crop-sheets", Map.of("name", "Tomate", "variety", "Rosa"));
+        var selected = request("POST", "/api/seeds/stock", token, Map.of(
+                "cropSheetId", sheet, "name", "Tomate", "quantity", 2, "catalogLanguage", "gl"));
+        assertEquals(200, selected.statusCode(), selected::body);
+        assertEquals(sheet, body(selected).path("cropSheet").path("id").asLong());
+        assertEquals("Notas da miña ficha", body(selected).path("cropSheet").path("notes").asString());
+        var plantlet = request("POST", "/api/seedlings/entry", token,
+                Map.of("cropSheetId", otherSheet, "name", "Tomate", "quantity", 2));
+        assertEquals(201, plantlet.statusCode(), plantlet::body);
+        assertEquals(otherSheet, body(plantlet).path("seedling").path("cropSheetId").asLong());
+        assertEquals(403, request("POST", "/api/seeds/stock", otherToken,
+                Map.of("cropSheetId", sheet, "name", "Tomate", "quantity", 2)).statusCode());
+        assertEquals(2, body(request("GET", "/api/crop-sheets", token, null)).size());
+
+        var catalog = request("POST", "/api/seeds/stock", otherToken,
+                Map.of("name", "tomate", "quantity", 2, "catalogLanguage", "es"));
+        assertEquals(200, catalog.statusCode(), catalog::body);
+        JsonNode catalogSheet = body(catalog).path("cropSheet");
+        assertEquals("Tomate", catalogSheet.path("name").asString());
+        assertEquals("tomato", catalogSheet.path("catalogIconId").asString());
+        assertTrue(catalogSheet.path("sowingStartMonth").asInt() > 0);
+        assertTrue(catalogSheet.path("waterMin").asInt() > 0);
+    }
+
+    @Test
     void addingStockFromAnExistingSheetCreatesAndIncreasesItsStock() throws Exception {
         String token = registerAndLogin().path("token").asString();
         String otherToken = registerAndLogin().path("token").asString();
@@ -695,6 +914,60 @@ class PlantPlanApplicationTests {
     }
 
     @Test
+    void dailyPlantingCombinesMatchingEntriesAndKeepsPriorDatesAndLosses() throws Exception {
+        String token = registerAndLogin().path("token").asString();
+        long sheet = createRecord(token, "crop-sheets", Map.of("name", "Pemento"));
+        long garden = createRecord(token, "gardens", Map.of("name", "Horta"));
+        long otherGarden = createRecord(token, "gardens", Map.of("name", "Outra horta"));
+        var today = LocalDate.now(java.time.ZoneId.of("Europe/Madrid"));
+        long previous = createRecord(token, "crops", Map.of("cropSheetId", sheet, "gardenId", garden,
+                "initialQuantity", 5, "transplantDate", today.minusDays(1)));
+        var directPlanting = Map.of("name", "Pemento", "cropSheetId", sheet, "gardenId", garden, "quantity", 2);
+        var planting = body(request("POST", "/api/crops/entry", token, directPlanting)).path("crop");
+        long crop = planting.path("id").asLong();
+        assertTrue(crop > 0 && crop != previous);
+        assertEquals(today.toString(), planting.path("transplantDate").asString());
+        assertEquals(crop, body(request("POST", "/api/crops/entry", token, directPlanting)).path("crop").path("id").asLong());
+        assertEquals(200, request("PUT", "/api/crops/" + crop + "/quantity", token,
+                Map.of("expectedQuantity", 4, "quantity", 3)).statusCode());
+        assertTrue(crop != body(request("POST", "/api/crops/entry", token,
+                Map.of("name", "Pemento", "cropSheetId", sheet, "gardenId", otherGarden, "quantity", 1)))
+                .path("crop").path("id").asLong());
+
+        var directPlantlets = Map.of("name", "Pemento", "cropSheetId", sheet, "quantity", 2);
+        var firstLot = body(request("POST", "/api/seedlings/entry", token, directPlantlets)).path("seedling");
+        long lotId = firstLot.path("id").asLong();
+        assertTrue(lotId > 0);
+        assertTrue(firstLot.path("sowingDate").isNull());
+        assertEquals(today.toString(), firstLot.path("registrationDate").asString());
+        var transplant = body(request("POST", "/api/seedlings/" + lotId + "/transplant", token,
+                Map.of("gardenId", garden, "quantity", 1)));
+        assertEquals(crop, transplant.path("crop").path("id").asLong());
+        assertEquals(4, transplant.path("crop").path("currentQuantity").asInt());
+        var secondLot = body(request("POST", "/api/seedlings/entry", token, directPlantlets)).path("seedling");
+        assertEquals(lotId, secondLot.path("id").asLong());
+        assertEquals(3, secondLot.path("remainingQuantity").asInt());
+
+        String stockEndpoint = "/api/crop-sheets/" + sheet + "/seeds/quantity";
+        var added = request("PUT", stockEndpoint, token, Map.of("expectedQuantity", 0, "quantity", 8));
+        assertEquals(200, added.statusCode(), added::body);
+        assertEquals(8, body(added).get(0).path("quantity").asInt());
+        createRecord(token, "seeds", Map.of("cropSheetId", sheet, "quantity", 5, "notes", "Reserva"));
+        assertEquals(409, request("PUT", stockEndpoint, token, Map.of("expectedQuantity", 8, "quantity", 4)).statusCode());
+        var reduced = body(request("PUT", stockEndpoint, token, Map.of("expectedQuantity", 13, "quantity", 5)));
+        assertEquals(2, reduced.size());
+        assertEquals(5, reduced.get(0).path("quantity").asInt() + reduced.get(1).path("quantity").asInt());
+        String sow = "/api/crop-sheets/" + sheet + "/sow";
+        var sown = body(request("POST", sow, token, Map.of("quantity", 2))).path("seedling");
+        assertTrue(sown.path("id").asLong() > 0 && sown.path("id").asLong() != lotId);
+        assertEquals(today.toString(), sown.path("sowingDate").asString());
+        var moreSown = body(request("POST", sow, token, Map.of("quantity", 1))).path("seedling");
+        assertEquals(sown.path("id").asLong(), moreSown.path("id").asLong());
+        assertEquals(3, moreSown.path("remainingQuantity").asInt());
+        assertEquals(2, body(request("GET", "/api/crop-sheets/" + sheet + "/seedlings", token, null)).size());
+    }
+
+    @Test
     void adjustingCultivationQuantitiesKeepsRecordsAndPlantingHistory() throws Exception {
         String token = registerAndLogin().path("token").asString();
         String otherToken = registerAndLogin().path("token").asString();
@@ -732,7 +1005,7 @@ class PlantPlanApplicationTests {
         assertEquals(2, moved.path("remainingQuantity").asInt());
         assertEquals(6, moved.path("transplantedQuantity").asInt());
 
-        var cropAdjustment = Map.of("expectedQuantity", 5, "quantity", 4);
+        var cropAdjustment = Map.of("expectedQuantity", 6, "quantity", 4);
         assertEquals(403, request("PUT", crop + "/quantity", otherToken, cropAdjustment).statusCode());
         assertEquals(4, body(request("PUT", crop + "/quantity", token, cropAdjustment))
                 .path("currentQuantity").asInt());
@@ -743,6 +1016,12 @@ class PlantPlanApplicationTests {
                 Map.of("expectedQuantity", 2, "quantity", 0)).statusCode());
         assertEquals(200, request("PUT", crop + "/quantity", token,
                 Map.of("expectedQuantity", 4, "quantity", 0)).statusCode());
+        assertEquals(400, request("PUT", seedling, token,
+                Map.of("sownQuantity", 9, "cropSheetId", sheetId)).statusCode());
+        assertEquals(400, request("PUT", seedling, token,
+                Map.of("sownQuantity", 10, "transplantedQuantity", 5, "cropSheetId", sheetId)).statusCode());
+        assertEquals(400, request("PUT", crop, token,
+                Map.of("initialQuantity", 4, "gardenId", gardenId, "cropSheetId", sheetId)).statusCode());
         assertEquals(0, body(request("GET", seed, token, null)).path("quantity").asInt());
         var savedLot = body(request("GET", seedling, token, null));
         assertEquals(0, savedLot.path("remainingQuantity").asInt());
@@ -750,8 +1029,8 @@ class PlantPlanApplicationTests {
         assertEquals(6, savedLot.path("transplantedQuantity").asInt());
         var savedCrop = body(request("GET", crop, token, null));
         assertEquals(0, savedCrop.path("currentQuantity").asInt());
-        assertEquals(5, savedCrop.path("initialQuantity").asInt());
-        assertEquals(2, body(request("GET", "/api/crops", token, null)).size());
+        assertEquals(6, savedCrop.path("initialQuantity").asInt());
+        assertEquals(1, body(request("GET", "/api/crops", token, null)).size());
         assertEquals(200, request("GET", "/api/crop-sheets/" + sheetId, token, null).statusCode());
         assertEquals(200, request("GET", "/api/gardens/" + gardenId, token, null).statusCode());
     }

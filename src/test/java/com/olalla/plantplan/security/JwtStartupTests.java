@@ -55,14 +55,18 @@ class JwtStartupTests {
         withEnvironmentKey(originalKey).run(originalContext -> {
             assertThat(originalContext).hasNotFailed();
             JwtService original = originalContext.getBean(JwtService.class);
-            String originalToken = original.generateToken(42L, Role.USER);
-            assertThat(original.isValid(originalToken)).isTrue();
+            String originalToken = original.generateToken(42L, Role.USER, 3);
+            assertThat(original.readSession(originalToken)).hasValueSatisfying(session -> {
+                assertThat(session.userId()).isEqualTo(42L);
+                assertThat(session.credentialVersion()).isEqualTo(3);
+                assertThat(session.fingerprint()).hasSize(64);
+            });
 
             withEnvironmentKey(replacementKey).run(replacementContext -> {
                 assertThat(replacementContext).hasNotFailed();
                 JwtService replacement = replacementContext.getBean(JwtService.class);
-                assertThat(replacement.isValid(originalToken)).isFalse();
-                assertThat(replacement.isValid(replacement.generateToken(42L, Role.USER))).isTrue();
+                assertThat(replacement.readSession(originalToken)).isEmpty();
+                assertThat(replacement.readSession(replacement.generateToken(42L, Role.USER, 3))).isPresent();
             });
         });
     }

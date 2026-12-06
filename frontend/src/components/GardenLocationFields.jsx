@@ -173,7 +173,7 @@ export default function GardenLocationFields({ garden }) {
     </p>
     {error && <p role="alert" className="form-error">{t(error)}</p>}
     <div className="garden-location-actions">
-      <button type="button" className="bank-button" disabled={Boolean(pending)}
+        <button type="button" className="bank-button" disabled={Boolean(pending)} aria-describedby={id + '-gps-privacy'}
         onClick={useDeviceLocation}>{t('garden.useDeviceLocation')}</button>
       {(query || location.latitude !== '' || location.longitude !== '') &&
         <button type="button" className="bank-button" onClick={() => {
@@ -181,6 +181,7 @@ export default function GardenLocationFields({ garden }) {
           input.current?.focus()
         }}>{t('garden.clearLocation')}</button>}
     </div>
+    <p id={id + '-gps-privacy'} className="garden-location-hint">{t('garden.gpsPrivacy')}</p>
     <details>
       <summary>{t('garden.advancedLocation')}</summary>
       <p id={id + '-coordinates'}>{t('garden.coordinatesHint')}</p>

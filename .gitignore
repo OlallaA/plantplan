@@ -1,4 +1,3 @@
-HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
@@ -33,20 +32,33 @@ build/
 .vscode/
 
 ### Local configuration ###
-src/main/resources/application-local.properties
-
-### Diagrams ###
-Huerto-planner.drawio(1).png
+src/main/resources/application-local.*
 
 ### Local project documents ###
-ANTEPROXECTO_HUERTO_PLANNER.odt
+/docs/
+*.pdf
+*.doc
+*.docx
+*.md
+*.odt
+*.puml
+*.mmd
+*.drawio
+!/README.md
+!/frontend/README.md
 .~lock.ANTEPROXECTO_HUERTO_PLANNER.odt#
-Módulo_de_proxecto_DAWdist_nov_dec.pdf
-TAREAS.md
-SESSION_SUMMARY.md
-PLAN_MIGRACION_PLANTPLAN.md
-DOCUMENTACION_TECNICA.md
+
+### Local images and application assets ###
+*.png
+!/frontend/public/**/*.png
+!/frontend/src/**/*.png
+!/src/main/resources/static/**/*.png
+
 .env
+.env.*
+!.env.example
+*.sql
+!/src/main/resources/db/migration/**/*.sql
 
 
 # Compiled class file
