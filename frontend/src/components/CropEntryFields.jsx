@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import useCatalogRequest from '../lib/useCatalogRequest.js'
-import { cropDisplayName } from '../lib/cropDisplayName.js'
 
 function searchKey(value) {
   return value.trim().normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -97,7 +96,7 @@ export default function CropEntryFields({ sheets }) {
         {suggestions.map((entry, index) => <li role="presentation" key={`${entry.source}-${entry.id}`}>
           <button type="button" role="option" tabIndex={-1} id={optionId(index)} aria-selected={activeIndex === index}
             onMouseDown={(event) => event.preventDefault()} onClick={() => select(entry)}>
-            <strong>{cropDisplayName(entry.name, entry.catalogIconId, t)}{entry.variety && ` · ${entry.variety}`}</strong>
+            <strong>{entry.name}{entry.variety && ` · ${entry.variety}`}</strong>
             <small>{t(entry.source === 'personal' ? 'flow.personalCrop' : 'flow.catalogCrop')}</small>
           </button>
         </li>)}

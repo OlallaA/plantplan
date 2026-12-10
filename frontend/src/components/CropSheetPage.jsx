@@ -2,7 +2,6 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
 import { calendarMonths } from '../lib/calendarMonths.js'
-import { cropDisplayName } from '../lib/cropDisplayName.js'
 import AppLink, { homeHref, seedBankHref } from './AppLink.jsx'
 import CultivationActions from './CultivationActions.jsx'
 import CropDetailIllustration from './CropDetailIllustration.jsx'
@@ -53,7 +52,7 @@ export default function CropSheetPage({ sheet, status, token, onSignOut, onRetry
           <header className="crop-feature">
             <CropDetailIllustration crop={sheet.catalogIconId} />
             <div className="crop-feature-copy">
-              <h1 id="sheet-heading">{cropDisplayName(sheet.name, sheet.catalogIconId, t)}</h1>
+              <h1 id="sheet-heading">{sheet.name}</h1>
               {sheet.variety && <p className="crop-feature-variety">{sheet.variety}</p>}
               {sheet.waterMin != null && <p className="catalog-water">
                 {t('catalog.water')}{' · '}{t('catalog.amount', { min: sheet.waterMin, max: sheet.waterMax,

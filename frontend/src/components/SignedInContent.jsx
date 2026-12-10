@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 import { apiRequest } from '../lib/api.js'
-import { cropDisplayName } from '../lib/cropDisplayName.js'
 import Dashboard from './Dashboard.jsx'
 import SeedBankPage from './SeedBankPage.jsx'
 import CropSheetPage from './CropSheetPage.jsx'
@@ -20,7 +18,6 @@ function upsert(items, item) {
 }
 
 export default function SignedInContent({ token, userId, page, sheetId, onSignOut }) {
-  const { t } = useTranslation()
   const [inventory, setInventory] = useState(emptyInventory)
   const [requests, setRequests] = useState(resources)
   const [deletedSheet, setDeletedSheet] = useState(false)
@@ -96,7 +93,7 @@ export default function SignedInContent({ token, userId, page, sheetId, onSignOu
     stockBySheet.set(seed.cropSheetId, {
       id: seed.cropSheetId,
       cropSheetId: seed.cropSheetId,
-      name: cropDisplayName(sheet?.name ?? seed.cropSheetName, sheet?.catalogIconId, t),
+      name: sheet?.name ?? seed.cropSheetName,
       variety: sheet?.variety,
       catalogIconId: sheet?.catalogIconId,
       quantity: stock.quantity + seed.quantity,
@@ -114,7 +111,7 @@ export default function SignedInContent({ token, userId, page, sheetId, onSignOu
       const previous = bySheetAndDate.get(key)
       bySheetAndDate.set(key, {
         id: key, cropSheetId: crop.cropSheetId, transplantDate: crop.transplantDate,
-        name: cropDisplayName(sheet?.name ?? crop.cropSheetName, sheet?.catalogIconId, t),
+        name: sheet?.name ?? crop.cropSheetName,
         catalogIconId: sheet?.catalogIconId,
         quantity: (previous?.quantity ?? 0) + quantity,
       })
@@ -125,7 +122,7 @@ export default function SignedInContent({ token, userId, page, sheetId, onSignOu
     const sheet = sheetById.get(seedling.cropSheetId)
     return {
       ...seedling,
-      name: cropDisplayName(sheet?.name ?? seedling.cropSheetName, sheet?.catalogIconId, t),
+      name: sheet?.name ?? seedling.cropSheetName,
       variety: sheet?.variety,
       catalogIconId: sheet?.catalogIconId,
       quantity: seedling.remainingQuantity ?? (seedling.sownQuantity - (seedling.transplantedQuantity ?? 0)),
