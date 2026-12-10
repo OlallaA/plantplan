@@ -28,13 +28,7 @@ Install [Docker Desktop](https://docs.docker.com/desktop/) on Windows or macOS, 
 
 ### 1. Set up local credentials
 
-On PowerShell 7.4 or newer, run the setup script from the repository root to generate separate MySQL passwords and a JWT signing key. An existing `.env` is reused.
-
-```powershell
-pwsh -NoProfile -File ./scripts/setup-local.ps1
-```
-
-For manual setup, copy `.env.example` to `.env` in the repository root. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in Bash. Open `.env` and set the following values.
+Copy `.env.example` to `.env` in the repository root if you are setting up PlantPlan for the first time. Use `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in Bash. Open `.env` and set the following values.
 
 - Use separate passwords for `MYSQL_ROOT_PASSWORD` and `MYSQL_PASSWORD`.
 - Generate a random 32-byte signing key with the command below and store its Base64 output as `PLANTPLAN_JWT_SECRET`.
@@ -55,15 +49,9 @@ On the first run, Docker downloads images and dependencies. MySQL initializes th
 
 Open [PlantPlan](http://127.0.0.1:5173/) and check that the [health endpoint](http://127.0.0.1:5173/api/health) returns JSON containing `"status":"OK"`. If you set another port in `.env`, use it in both URLs.
 
-### 3. Load demo data
+### 3. Try the app
 
-Install [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) to run the demo script on Windows, macOS, or Linux. From the repository root, run the following command, using the port you selected.
-
-```sh
-pwsh -NoProfile -File ./scripts/seed-demo.ps1 -BaseUrl http://127.0.0.1:5173
-```
-
-The script prints the demo credentials. In the web app, choose **O meu espazo → Iniciar sesión** and sign in as `demo.horta@example.test`. Try the seed bank, open the garden to see its forecast, and browse the public catalog under **Que plantar**.
+Choose **Crear conta** on the home page to create a local test account with fictional data. Add a garden and open **Que plantar** to choose a crop and add seeds to your seed bank. Add a location to the garden if you want to see its weather forecast.
 
 ### Configure the privacy notice
 
@@ -228,23 +216,13 @@ npm run dev
 
 Open [PlantPlan](http://127.0.0.1:5173/). Vite serves the frontend on port 5173 and forwards API requests to Spring Boot on port 8080.
 
-### 4. Load demo data
-
-With the API running, open a third terminal in the repository root and run:
-
-```sh
-pwsh -NoProfile -File ./scripts/seed-demo.ps1
-```
-
-Sign in using the credentials printed by the script. On a fresh installation, the demo gardens have coordinates so you can try the live forecast.
-
 ### Troubleshoot the manual setup
 
 | Symptom | What to check |
 | --- | --- |
 | Spring Boot fails to start | Check that MySQL is running and that the password matches the database user. |
 | The page loads, but the catalog or inventory does not | Check that [the API through Vite](http://127.0.0.1:5173/api/health) returns JSON. If it returns HTML, restart Vite from the `frontend` directory. |
-| The dashboard shows sample data | Sign in with one of the demo accounts. The session is stored in the browser tab. |
+| The dashboard shows sample data | Create a local test account or sign in with an existing account to manage your own inventory. The session is stored in the browser tab. |
 | The forecast is unavailable | Check that the garden has coordinates and that Spring can reach Open-Meteo. |
 
 ## Tests
