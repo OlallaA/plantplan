@@ -216,6 +216,7 @@
       "SOWING_START": "Inicio da sementeira",
       "SOWING_END_WARNING": "Remate próximo da sementeira",
       "TRANSPLANT_START": "Inicio do transplante",
+      "TRANSPLANT_AFTER_SOWING": "Transplante despois da sementeira",
       "TRANSPLANT_END_WARNING": "Remate próximo do transplante"
     }
   },

@@ -5,6 +5,7 @@ const taskIcons = {
   SOWING_START: 'sowing',
   SOWING_END_WARNING: 'sowing',
   TRANSPLANT_START: 'transplant',
+  TRANSPLANT_AFTER_SOWING: 'transplant',
   TRANSPLANT_END_WARNING: 'transplant',
 }
 

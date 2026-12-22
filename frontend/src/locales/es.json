@@ -216,6 +216,7 @@
       "SOWING_START": "Inicio de la siembra",
       "SOWING_END_WARNING": "Fin próximo de la siembra",
       "TRANSPLANT_START": "Inicio del trasplante",
+      "TRANSPLANT_AFTER_SOWING": "Trasplante después de la siembra",
       "TRANSPLANT_END_WARNING": "Fin próximo del trasplante"
     }
   },

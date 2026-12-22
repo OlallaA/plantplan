@@ -40,7 +40,10 @@ export default function LiveReminders({ token, userId, onSignOut }) {
     apiRequest('/users/' + userId + '/reminders?' + range, { token, signal: controller.signal })
       .then((items) => {
         if (controller.signal.aborted) return
-        setReminders(items.filter((item) => item.estado === 'PENDING'))
+        const today = range.get('from')
+        setReminders(items.filter((item) => item.estado === 'PENDING' &&
+          (item.tipo !== 'TRANSPLANT_AFTER_SOWING' ||
+            (item.scheduledDate <= today && today < item.expiresOn))))
         setStatus('ready')
       })
       .catch((failure) => {

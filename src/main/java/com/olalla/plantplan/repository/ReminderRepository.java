@@ -19,7 +19,9 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long> {
 
     @Query("""
             select r from Reminder r where r.user.id = :userId and r.status in :visible
-              and (r.scheduledDate between :from and :to
+              and (( (r.expiresOn is null or r.status <> :pending) and r.scheduledDate between :from and :to)
+                or (r.status = :pending and r.scheduledDate <= :today and r.expiresOn > :today
+                    and r.scheduledDate <= :to and r.expiresOn > :from)
                 or (r.status = :pending and r.rainDeferredOn = :today and r.rainDeferredOn between :from and :to))
             order by r.scheduledDate, r.id
             """)

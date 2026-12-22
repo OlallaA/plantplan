@@ -662,11 +662,52 @@ class PlantPlanApplicationTests {
         return LocalDate.now(ZoneId.of("Europe/Madrid"));
     }
 
-    private JsonNode listReminders(WateringFixture fixture, LocalDate from, LocalDate to) throws Exception {
-        var response = request("GET", "/api/users/" + fixture.user() + "/reminders?from=" + from + "&to=" + to,
-                fixture.token(), null);
+    @Test
+    void transplantReminderTracksTheSowingWindowAndKeepsOnePendingReminderPerLot() throws Exception {
+        var account = registerAndLogin();
+        String token = account.path("token").asString();
+        long userId = account.path("user").path("id").asLong();
+        long sheet = createRecord(token, "crop-sheets", Map.of("name", "Tomate"));
+        long lot = createRecord(token, "seedlings", Map.of("cropSheetId", sheet, "sownQuantity", 3));
+        LocalDate today = reminderToday();
+        String reminders = "/api/users/" + userId + "/reminders";
+
+        assertEquals(0, reminderRange(token, reminders, today, today).size());
+        // Simulate a sowing saved before the reminder feature was installed.
+        jdbc.update("update seedlings set sowing_date = ? where id = ?", today.minusDays(14), lot);
+        assertEquals(0, reminderRange(token, reminders, today, today.plusDays(2)).size());
+        jdbc.update("update seedlings set sowing_date = ? where id = ?", today.minusDays(15), lot);
+        assertEquals(0, reminderRange(token, reminders, today.minusDays(1), today.minusDays(1)).size());
+        var active = reminderRange(token, reminders, today, today);
+        assertEquals(1, active.size());
+        assertEquals("TRANSPLANT_AFTER_SOWING", active.get(0).path("tipo").asString());
+        assertEquals(lot, active.get(0).path("seedlingId").asLong());
+        assertEquals(today.toString(), active.get(0).path("scheduledDate").asString());
+        assertEquals(today.plusMonths(1).toString(), active.get(0).path("expiresOn").asString());
+        long id = active.get(0).path("id").asLong();
+        assertEquals(id, reminderRange(token, reminders, today, today).get(0).path("id").asLong());
+        assertEquals(1, reminderRange(token, reminders, today.plusMonths(1).minusDays(1),
+                today.plusMonths(1).minusDays(1)).size());
+        assertEquals(0, reminderRange(token, reminders, today.plusMonths(1), today.plusMonths(1)).size());
+
+        jdbc.update("update seedlings set sowing_date = ? where id = ?", today.minusDays(16), lot);
+        var edited = reminderRange(token, reminders, today, today);
+        assertEquals(1, edited.size());
+        assertEquals(id, edited.get(0).path("id").asLong());
+        assertEquals(today.minusDays(1).toString(), edited.get(0).path("scheduledDate").asString());
+
+        jdbc.update("update seedlings set sowing_date = ? where id = ?", today.minusMonths(2), lot);
+        assertEquals(0, reminderRange(token, reminders, today, today).size());
+    }
+
+    private JsonNode reminderRange(String token, String path, LocalDate from, LocalDate to) throws Exception {
+        var response = request("GET", path + "?from=" + from + "&to=" + to, token, null);
         assertEquals(200, response.statusCode(), response::body);
         return body(response);
+    }
+
+    private JsonNode listReminders(WateringFixture fixture, LocalDate from, LocalDate to) throws Exception {
+        return reminderRange(fixture.token(), "/api/users/" + fixture.user() + "/reminders", from, to);
     }
 
     private JsonNode wateringFor(JsonNode reminders, long crop) {

@@ -115,6 +115,9 @@ public class ReminderService {
         if (reminder.getScheduledDate().isAfter(day) && !deferredToday) {
             throw new IllegalArgumentException("No se puede completar un recordatorio futuro");
         }
+        if (reminder.getExpiresOn() != null && !day.isBefore(reminder.getExpiresOn())) {
+            throw new IllegalArgumentException("No se puede completar un recordatorio caducado");
+        }
 
         reminder.setStatus(COMPLETED);
         reminder.setCompletedAt(LocalDateTime.now(CALENDAR_ZONE).truncatedTo(ChronoUnit.MICROS));
@@ -129,6 +132,9 @@ public class ReminderService {
             }
             case TRANSPLANT_START, TRANSPLANT_END_WARNING -> {
                 if (reminder.getSeedling() != null) generateForSeedling(reminder.getSeedling());
+            }
+            case TRANSPLANT_AFTER_SOWING -> {
+                // This reminder covers a single sowing window.
             }
         }
         return toResponse(reminder);
@@ -162,8 +168,44 @@ public class ReminderService {
     @Transactional
     public void generateForSeedling(Seedling seedling) {
         CropSheet sheet = seedling.getCropSheet();
-        reconcileSeasons(sheet, null, seedling, seedling.getRemainingQuantity() > 0,
-                reminderRepository.findBySeedlingId(seedling.getId()));
+        boolean eligible = seedling.getRemainingQuantity() > 0;
+        List<Reminder> reminders = reminderRepository.findBySeedlingId(seedling.getId());
+        reconcileSeasons(sheet, null, seedling, eligible, reminders);
+        reconcileTransplantAfterSowing(seedling, eligible, reminders);
+    }
+
+    private void reconcileTransplantAfterSowing(Seedling seedling, boolean eligible, List<Reminder> reminders) {
+        List<Reminder> transplantReminders = reminders.stream()
+                .filter(reminder -> reminder.getType() == ReminderType.TRANSPLANT_AFTER_SOWING)
+                .toList();
+        LocalDate sowing = seedling.getSowingDate();
+        LocalDate start = sowing != null ? sowing.plusDays(15) : null;
+        LocalDate expiry = start != null ? start.plusMonths(1) : null;
+        if (!eligible || expiry == null || !today().isBefore(expiry)
+                || transplantReminders.stream().anyMatch(reminder ->
+                        reminder.getStatus() == COMPLETED && reminder.getScheduledDate().equals(start))) {
+            transplantReminders.stream().filter(reminder -> reminder.getStatus() == PENDING)
+                    .forEach(reminder -> reminder.setStatus(CANCELLED));
+            return;
+        }
+
+        Reminder next = transplantReminders.stream().filter(reminder -> reminder.getStatus() != COMPLETED)
+                .min(Comparator.comparing((Reminder reminder) -> reminder.getStatus() != PENDING)
+                        .thenComparing(Reminder::getId))
+                .orElseGet(Reminder::new);
+        transplantReminders.stream().filter(reminder -> reminder != next && reminder.getStatus() == PENDING)
+                .forEach(reminder -> reminder.setStatus(CANCELLED));
+        CropSheet sheet = seedling.getCropSheet();
+        next.setType(ReminderType.TRANSPLANT_AFTER_SOWING);
+        next.setStatus(PENDING);
+        next.setScheduledDate(start);
+        next.setExpiresOn(expiry);
+        next.setTitle("Trasplantar " + sheet.getName());
+        next.setDescription("Trasplantar las plántulas de " + sheet.getName() + " de la siembra del " + sowing + ".");
+        next.setUser(sheet.getUser());
+        next.setCropSheet(sheet);
+        next.setSeedling(seedling);
+        if (next.getId() == null) reminderRepository.save(next);
     }
 
     void generateWatering(CropSheet sheet, Garden garden) {
@@ -311,7 +353,8 @@ public class ReminderService {
             case SOWING_END_WARNING -> "Quedan 2 semanas para sembrar " + name;
             case TRANSPLANT_START -> "Inicio de trasplante de " + name;
             case TRANSPLANT_END_WARNING -> "Quedan 5 días para trasplantar " + name;
-            case WATERING -> throw new IllegalArgumentException("El riego no es un recordatorio de temporada");
+            case WATERING, TRANSPLANT_AFTER_SOWING ->
+                    throw new IllegalArgumentException("El tipo indicado no es un recordatorio de temporada");
         };
         reminder.setType(task.type());
         reminder.setStatus(PENDING);
@@ -355,7 +398,7 @@ public class ReminderService {
                 sheet != null ? sheet.getId() : null, sheet != null ? sheet.getName() : null,
                 seed != null ? seed.getId() : null, seedling != null ? seedling.getId() : null,
                 crop != null ? crop.getId() : null, garden != null ? garden.getId() : null,
-                garden != null ? garden.getName() : null, weather
+                garden != null ? garden.getName() : null, weather, reminder.getExpiresOn()
         );
     }
 }

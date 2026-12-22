@@ -34,6 +34,8 @@ public class Reminder {
     @Column(nullable = false)
     private LocalDate scheduledDate;
 
+    private LocalDate expiresOn;
+
     private LocalDateTime completedAt;
 
     private LocalDate rainDeferredOn;
@@ -101,6 +103,14 @@ public class Reminder {
 
     public LocalDate getRainDeferredOn() {
         return rainDeferredOn;
+    }
+
+    public LocalDate getExpiresOn() {
+        return expiresOn;
+    }
+
+    public void setExpiresOn(LocalDate expiresOn) {
+        this.expiresOn = expiresOn;
     }
 
     public LocalDateTime getCompletedAt() {
